@@ -179,9 +179,21 @@ const SDATE=FR&&FR.latest||'';
 const stale=(g,mpct)=>!!(g&&SDATE&&g.dato&&g.dato<SDATE&&mpct>=pctOf(g));
 const regA=uid=>{const g=regA0(uid),r=BY[uid];return g&&r&&stale(g,r.mpct)?null:g};
 const regO0=gid=>('obj/'+okey(gid)) in pending?pending['obj/'+okey(gid)]:objDb[okey(gid)]||null;
-const regO=gid=>{const g=regO0(gid);if(!g)return null;const r=BY[String(g.uid??'')];return r&&stale(g,r.mpct)?null:g};
+const cutParts=g=>g&&g.cut?(g.cut.parts||[{status:'Ferdig',pct:100,dato:g.dato,av:g.av,kom:''},{status:g.cut.rest?.status||'Ikke startet',pct:g.cut.rest?.pct??0,dato:g.dato,av:g.av,kom:g.kom||''}]):null;
+const regO=gid=>{const P=OBJ[gid];if(P&&P.parent){const g=regO(P.parent),ps=cutParts(g);const q=ps&&ps[P.pi];return q?{...g,cut:undefined,...q,hist:q.hist||[]}:null}const g=regO0(gid);if(!g)return null;const r=BY[String(g.uid??'')];return r&&stale(g,r.mpct)?null:g};
 const pctOf=g=>g.status==='Ferdig'?100:g.status==='Ikke startet'?0:(g.pct??50);
 let OBJ={},OBU={}; // id -> object (first page), uid -> [ids]
+// Støpeskjøt: et delt dekke blir to egne objekter <GlobalId>-1 (støpt side) og <GlobalId>-2. Data ligger i foreldrens obj-dokument (cut.parts).
+const PID=(gid,i)=>gid+'-'+(i+1);
+function syncParts(){for(const id of Object.keys(OBJ)){const o=OBJ[id];if(o.parent){const g=regO(o.parent);if(!g||!g.cut||!(g.cut.pts||g.cut.p1))delete OBJ[id];continue}
+    if(o.c!=='D')continue;const g=regO(id);if(!g||!g.cut||!(g.cut.pts||g.cut.p1))continue;const P=cpts(g.cut),key=JSON.stringify([P,g.cut.side]);
+    if(OBJ[PID(id,0)]&&OBJ[PID(id,0)].ck===key)continue;let sd=g.cut.side;
+    if(!g.cut.pts){const[a,b]=P,m=[(a[0]+b[0])/2,(a[1]+b[1])/2],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,nx=-(b[1]-a[1])/L*0.01,ny=(b[0]-a[0])/L*0.01,t=[m[0]+nx,m[1]+ny],sgn=sideOf(t,a,b)>=0?1:-1;sd=pip(region(o.g,P,1),t[0],t[1])===(sgn===g.cut.side)?1:-1}
+    const pi=partInfo(o.g,P,sd),A=areaR(rings(o.g));
+    [pi.R,pi.R2].forEach((R,i)=>{const cp=pi.c[i]||o.p;
+      OBJ[PID(id,i)]={...o,id:PID(id,i),clip:R,cpts:P,p:[+cp[0].toFixed(2),+cp[1].toFixed(2)],a:A*(i?1-pi.share:pi.share),n:o.n+' del '+(i+1),parent:id,pi:i,ck:key}})}}
+const isCut=id=>{const g=regO(id);return!!(OBJ[id]&&!OBJ[id].parent&&g&&g.cut&&(g.cut.pts||g.cut.p1))};
+const expandCut=ids=>{syncParts();return[...new Set(ids.flatMap(i=>isCut(i)?[PID(i,0),PID(i,1)]:[i]))]};
 function effA(r){
   if(hd){const f=FR.f[hd]&&FR.f[hd][r.uid];return{st:f?f[1]:'Ikke startet',pct:f?f[0]:0,src:'Hist'}}
   const a=regA(r.uid),ids=OBU[r.uid]||[],os=ids.map(regO).filter(Boolean);
@@ -250,7 +262,7 @@ function openForm(uid){
 }
 function openObjForm(ids){
   if(hd){toast('Historisk front – velg «Nå» for å registrere');return}
-  ids=ids.filter(i=>OBJ[i]);if(!ids.length)return;edit={kind:'o',ids};
+  ids=expandCut(ids).filter(i=>OBJ[i]);if(!ids.length)return;edit={kind:'o',ids};
   const o=OBJ[ids[0]],g=ids.length===1?regO(ids[0]):null;
   const acts=[...new Set(ids.map(i=>OBJ[i].u))].map(u=>BY[u]);
   if(ids.length===1){$('sT').textContent=`${KN[o.c]||'Objekt'} ${o.n}`;
@@ -258,6 +270,8 @@ function openObjForm(ids){
   else{const c={};ids.forEach(i=>{const k=KN[OBJ[i].c]||'Objekt';c[k]=(c[k]||0)+1});$('sT').textContent=`${ids.length} objekter valgt`;
     $('sSub').textContent=Object.entries(c).map(([k,n])=>`${n} ${k.toLowerCase()}`).join(', ')+' · '+acts.map(r=>r?`${zoneLabel(r)} ${r.akt}`:'ikke koblet').join(' / ');}
   $('bClear').textContent=ids.length>1?'Fjern registrering på valgte objekter':'Fjern registrering (følg aktiviteten)';
+  if(ids.length===1&&o.parent){const pg=regO(o.parent);$('sSub').textContent=`Del ${o.pi+1} av dekke ${OBJ[o.parent].n} (delt med støpeskjøt, ${Math.round((o.pi?1-pg.cut.share:pg.cut.share)*100)} % av arealet) · `+$('sSub').textContent;$('bClear').textContent='Fjern støpeskjøten (slå sammen dekket igjen)'}
+  else if(ids.some(i=>OBJ[i].parent))$('bClear').textContent='Fjern registrering (delte dekker slås sammen igjen)';
   $('hist').innerHTML=histHTML(g);const any=ids.map(regO).find(Boolean);fillForm(g||any,effO(o).pct);if(!g&&ids.length>1)$('bClear').style.display=ids.some(regO)?'':'none';
 }
 function closeForm(){$('sheet').classList.remove('on');edit=null}
@@ -270,9 +284,14 @@ function save(clear){
   else if(edit.kind==='cut'){const id=edit.id,o=OBJ[id],c=edit.cut;
     if(clear)pending['obj/'+okey(id)]=null;else{const rp=fs==='Pågår'?+$('pct').value:fs==='Ferdig'?100:0,pct=Math.round(c.share*100+(1-c.share)*rp);
       const x=mk(regO0(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n});x.status=pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår';x.pct=pct;
-      x.cut={p1:c.p1,p2:c.p2,side:c.side,share:+c.share.toFixed(3),rest:{status:fs,pct:rp}};pending['obj/'+okey(id)]=x}}
-  else for(const id of edit.ids){const o=OBJ[id];pending['obj/'+okey(id)]=clear?null:mk(regO(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n})}
-  const n=edit.kind==='o'?edit.ids.length:1;cutMode=null;
+      x.cut={pts:c.pts,side:c.side,share:+c.share.toFixed(3),parts:[{status:'Ferdig',pct:100,dato:x.dato,av:x.av,kom:'',t:x.t,hist:[]},{status:fs,pct:rp,dato:x.dato,av:x.av,kom:x.kom,t:x.t,hist:[]}]};pending['obj/'+okey(id)]=x}}
+  else{const touched=new Set();for(const id of edit.ids){const o=OBJ[id];
+    if(o.parent){if(clear){pending['obj/'+okey(o.parent)]=null;continue}const k='obj/'+okey(o.parent),cur0=(k in pending&&pending[k])?pending[k]:regO0(o.parent);if(!cur0||!cur0.cut)continue;
+      const ps=cutParts(cur0).map(q=>({...q})),q=mk(ps[o.pi],{});delete q.by;ps[o.pi]={status:q.status,pct:q.pct,dato:q.dato,av:q.av,kom:q.kom,t:q.t,hist:q.hist};
+      const sh=cur0.cut.share,pct=Math.round(sh*pctOf(ps[0])+(1-sh)*pctOf(ps[1]));
+      pending[k]={...cur0,by:(ME&&ME.id)||cur0.by||null,status:pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår',pct,dato:q.dato,av:q.av,t:q.t,cut:{pts:cpts(cur0.cut),side:cur0.cut.side,share:sh,parts:ps}};touched.add(o.parent);continue}
+    pending['obj/'+okey(id)]=clear?null:mk(regO(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n})}}
+  const n=edit.kind==='o'?edit.ids.length:1;cutMode=null;syncParts();
   ls.set('pending',pending);closeForm();if(edit===null&&!clear)sel.clear();render();toast(clear?'Registrering fjernet':n>1?`Lagret ${n} objekter`:'Lagret');flush();
 }
 let flushing=false;
@@ -298,16 +317,16 @@ function csvA(){
   return '﻿'+L.join('\r\n');
 }
 function csvO(){
-  const H=['GlobalId','Klasse','Navn','Plan','Kontrollområde','Aktivitet_UID','Aktivitet','Kontrollert status','Kontrollert %','Kontrolldato','Kontrollert av','Kommentar','Støpt andel %','Støpeskjøt linje','Støpt punkt','Rest status','Rest %'];
-  const L=[H.join(';')];
-  for(const id of Object.keys(OBJ)){const g=regO(id);if(!g)continue;const o=OBJ[id],r=BY[o.u];
-    let cc=['','','','',''];if(g.cut&&g.cut.p1&&PL&&PL.ox!=null){const T=q=>[(q[0]+PL.ox).toFixed(3),(PL.oy-q[1]).toFixed(3)],sp=splitG(o.g,g.cut),cr=rings(sp.cast).flat(),cp=cr.length?[cr.reduce((a,q)=>a+q[0],0)/cr.length,cr.reduce((a,q)=>a+q[1],0)/cr.length]:g.cut.p1;
-      cc=[Math.round(g.cut.share*100),[...T(g.cut.p1),...T(g.cut.p2)].join(' '),T(cp).join(' '),g.cut.rest.status,g.cut.rest.pct]}
+  const H=['GlobalId','Klasse','Navn','Plan','Kontrollområde','Aktivitet_UID','Aktivitet','Kontrollert status','Kontrollert %','Kontrolldato','Kontrollert av','Kommentar','Støpeskjøt linje','Del 1 punkt','Del 1 andel %','Del 1 status','Del 1 %','Del 2 punkt','Del 2 status','Del 2 %'];
+  const L=[H.join(';')];syncParts();
+  for(const id of Object.keys(OBJ)){if(OBJ[id].parent)continue;const g=regO(id);if(!g)continue;const o=OBJ[id],r=BY[o.u];
+    let cc=['','','','','','','',''];if(g.cut&&PL&&PL.ox!=null&&OBJ[PID(id,0)]){const T=q=>[(q[0]+PL.ox).toFixed(3),(PL.oy-q[1]).toFixed(3)],ps=cutParts(g),a=OBJ[PID(id,0)],b=OBJ[PID(id,1)];
+      cc=[cpts(g.cut).map(q=>T(q).join(' ')).join(' '),T(a.p).join(' '),Math.round(g.cut.share*100),ps[0].status,pctOf(ps[0]),T(b.p).join(' '),ps[1].status,pctOf(ps[1])]}
     L.push([id,KN[o.c]||'',o.n,o.st.replace('J0-',''),o.z,o.u,r?r.akt:'',g.status,g.pct,g.dato,g.av,g.kom,...cc].map(cq).join(';'))}
   return '﻿'+L.join('\r\n');
 }
 function doExport(){
-  const na=R.filter(r=>regA(r.uid)||eff(r).src==='Obj').length,no=Object.keys(OBJ).filter(regO).length;
+  const na=R.filter(r=>regA(r.uid)||eff(r).src==='Obj').length,no=Object.keys(OBJ).filter(i=>!OBJ[i].parent&&regO(i)).length;
   $('s2T').textContent='Eksport';
   $('s2B').innerHTML=`<p class="sub">${na} aktiviteter og ${no} objekter er registrert. Aktivitetsfilen har kolonnene fra kontrolldokumentet (objektregistreringer er summert opp). Objektfilen har én rad per registrert objekt med GlobalId, og brukes til å fargelegge enkeltobjekter i IFC.</p>
   <div class="acts"><button class="save" data-x="a">Aktiviteter (.csv)</button><button class="save" data-x="o">Objekter (.csv)</button></div><div class="acts"><button class="ghost" data-x="ca">Kopier aktiviteter</button><button class="ghost" data-x="co">Kopier objekter</button></div>
@@ -327,23 +346,47 @@ function showMine(){
 }
 
 // --- støpeskjøt på dekker
-let cutMode=null; // {id, pts:[[x,y],...], stage:'pts'|'side'}
+let cutMode=null; // {id, pts:[[x,y],...], stage:'pts'|'side'}  (knekt linje, dobbelttrykk/Ferdig avslutter)
 const rings=d=>d.split('M').filter(Boolean).map(r=>r.replace(/Z\s*$/,'').split('L').map(q=>q.trim().split(/\s+/).map(Number)));
-const ringsD=rs=>rs.filter(r=>r.length>=3).map(r=>'M'+r.map(q=>q[0].toFixed(2)+' '+q[1].toFixed(2)).join('L')+'Z').join('');
 const sideOf=(q,a,b)=>(b[0]-a[0])*(q[1]-a[1])-(b[1]-a[1])*(q[0]-a[0]);
-function clipRing(r,a,b,sg){const out=[];for(let i=0;i<r.length;i++){const P=r[i],Q=r[(i+1)%r.length],sp=sg*sideOf(P,a,b),sq=sg*sideOf(Q,a,b);if(sp>=0)out.push(P);if((sp>=0)!==(sq>=0)){const t=sp/(sp-sq);out.push([P[0]+t*(Q[0]-P[0]),P[1]+t*(Q[1]-P[1])])}}return out}
 const areaR=rs=>Math.abs(rs.filter(r=>r.length>=3).reduce((s2,r)=>{let a=0;for(let i=0;i<r.length;i++){const P=r[i],Q=r[(i+1)%r.length];a+=P[0]*Q[1]-Q[0]*P[1]}return s2+a/2},0));
-function splitG(d,c){const rs=rings(d),A=rs.map(r=>clipRing(r,c.p1,c.p2,c.side)),B=rs.map(r=>clipRing(r,c.p1,c.p2,-c.side));return{cast:ringsD(A),rest:ringsD(B),share:areaR(A)/Math.max(areaR(rs),1e-9)}}
+const cpts=c=>c.pts||[c.p1,c.p2];
+function pip(r,x,y){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[a,b]=r[i],[e,f]=r[j];if((b>y)!==(f>y)&&x<(e-a)*(y-b)/(f-b)+a)c=!c}return c}
+const inRings=(rs,x,y)=>rs.reduce((c,r)=>r.length>=3&&pip(r,x,y)?!c:c,false);
+// Område på én side av en (knekt) linje: linjen forlenges ut til en stor boks, og boksens kant følges tilbake.
+function region(d,pts,side){const rs=rings(d).flat();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of[...rs,...pts]){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+  const H=Math.max(x1-x0,y1-y0)*4+10,cx=(x0+x1)/2,cy=(y0+y1)/2,B=[cx-H,cy-H,cx+H,cy+H],W=2*H,M=v=>((v%(4*W))+4*W)%(4*W);
+  const ray=(p,q)=>{let dx=p[0]-q[0],dy=p[1]-q[1];const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;let t=1e12;if(dx>0)t=Math.min(t,(B[2]-p[0])/dx);if(dx<0)t=Math.min(t,(B[0]-p[0])/dx);if(dy>0)t=Math.min(t,(B[3]-p[1])/dy);if(dy<0)t=Math.min(t,(B[1]-p[1])/dy);return[p[0]+dx*t,p[1]+dy*t]};
+  const n=pts.length,E0=ray(pts[0],pts[1]),En=ray(pts[n-1],pts[n-2]),e=1e-6*H;
+  const sOf=q=>Math.abs(q[1]-B[1])<e?q[0]-B[0]:Math.abs(q[0]-B[2])<e?W+q[1]-B[1]:Math.abs(q[1]-B[3])<e?2*W+B[2]-q[0]:3*W+B[3]-q[1];
+  const C=[[B[0],B[1]],[B[2],B[1]],[B[2],B[3]],[B[0],B[3]]],sE=sOf(En),s0=sOf(E0),out=[E0,...pts,En];
+  // side>0: gå langs boksen med økende s fra En til E0, ellers minkende
+  const span=side>0?M(s0-sE):M(sE-s0);
+  for(let k=1;k<=4;k++){const sc=side>0?(Math.floor(sE/W)+k)*W:(Math.ceil(sE/W)-k)*W;const dist=side>0?M(sc-sE):M(sE-sc);if(dist===0)continue;if(dist>=span)break;out.push(C[Math.round(M(sc)/W)%4])}
+  return out}
+// Andel og et punkt inne i hver del, ved prøvetaking i et rutenett
+function partInfo(d,pts,side){const rs=rings(d),R=region(d,pts,side);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of rs.flat()){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+  const N=140,sx=(x1-x0)/N,sy=(y1-y0)/N,P=[[],[]];let tot=0;
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++){const x=x0+(i+.5)*sx,y=y0+(j+.5)*sy;if(!inRings(rs,x,y))continue;tot++;P[pip(R,x,y)?0:1].push([x,y])}
+  const ctr=L=>{if(!L.length)return null;const m=[L.reduce((a,q)=>a+q[0],0)/L.length,L.reduce((a,q)=>a+q[1],0)/L.length];let b=L[0],bd=1e18;for(const q of L){const dd=(q[0]-m[0])**2+(q[1]-m[1])**2;if(dd<bd){bd=dd;b=q}}return b};
+  return{R,R2:region(d,pts,-side),share:tot?P[0].length/tot:0,c:[ctr(P[0]),ctr(P[1])]}}
+const polyD=r=>'M'+r.map(q=>(+q[0]).toFixed(2)+' '+(+q[1]).toFixed(2)).join('L')+'Z';
+const lineD=pts=>'M'+pts.map(q=>q[0]+' '+q[1]).join('L');
+let cpN=0;
+let lastTap=null;
 function cutTap(cx,cy){const m=$('svg').getScreenCTM();if(!m)return;const q=new DOMPoint(cx,cy).matrixTransform(m.inverse()),pt=[+q.x.toFixed(2),+q.y.toFixed(2)];
-  if(cutMode.stage==='pts'){cutMode.pts.push(pt);if(cutMode.pts.length===2){if(Math.hypot(cutMode.pts[0][0]-pt[0],cutMode.pts[0][1]-pt[1])<0.3){cutMode.pts.pop();toast('Punktene er for nær hverandre');return}cutMode.stage='side'}drawPlan();return}
-  const [a,b]=cutMode.pts,sd=sideOf(pt,a,b)>=0?1:-1,c={p1:a,p2:b,side:sd},o=OBJ[cutMode.id],sp=splitG(o.g,c);
-  if(sp.share<0.005||sp.share>0.995){toast('Streken må gå gjennom dekket');cutMode={id:cutMode.id,pts:[],stage:'pts'};drawPlan();return}
-  c.share=sp.share;openCutForm(cutMode.id,c)}
+  if(cutMode.stage==='pts'){const now=Date.now(),dbl=lastTap&&now-lastTap.t<450&&Math.hypot(cx-lastTap.x,cy-lastTap.y)<30;lastTap={t:now,x:cx,y:cy};
+    if(dbl){lastTap=null;cutDone();return}
+    const P=cutMode.pts,L=P[P.length-1];if(L&&Math.hypot(L[0]-pt[0],L[1]-pt[1])<0.2)return;P.push(pt);drawPlan();return}
+  const c={pts:cutMode.pts,side:1},o=OBJ[cutMode.id],R=region(o.g,c.pts,1);c.side=pip(R,pt[0],pt[1])?1:-1;const pi=partInfo(o.g,c.pts,c.side);
+  if(pi.share<0.005||pi.share>0.995){toast('Streken må gå helt gjennom dekket');cutMode={id:cutMode.id,pts:[],stage:'pts'};drawPlan();return}
+  c.share=pi.share;openCutForm(cutMode.id,c)}
+function cutDone(){if(!cutMode||cutMode.stage!=='pts')return;if(cutMode.pts.length<2){toast('Trykk minst to punkter');return}cutMode.stage='side';drawPlan()}
 function openCutForm(id,c){const o=OBJ[id];edit={kind:'cut',id,cut:c};
   $('sT').textContent=`Dekke ${o.n} – justert støpeskjøt`;
-  $('sSub').textContent=`Støpt del: ${Math.round(c.share*100)} % av arealet. Velg status for delen som gjenstår. Kontrollområde ${o.z}.`;
+  $('sSub').textContent=`Dekket deles i to objekter: del 1 (støpt, ${Math.round(c.share*100)} % av arealet) settes til Ferdig. Velg status for del 2 (gjenstår). Etterpå kan hver del trykkes på og registreres for seg. Kontrollområde ${o.z}.`;
   $('bClear').textContent='Fjern registrering og støpeskjøt';$('hist').innerHTML=histHTML(regO0(id));
-  const g=regO0(id);fillForm(g&&g.cut?{...g,status:g.cut.rest.status,pct:g.cut.rest.pct}:{status:'Ikke startet',pct:0,kom:g?g.kom:''},0);$('bClear').style.display=g?'':'none'}
+  const g=regO0(id);fillForm({status:'Ikke startet',pct:0,kom:''},0);$('bClear').style.display=g?'':'none'}
 // --- plan
 let vb=null,fitVB=null,sel=new Set(),lastU=null;
 const zoneLabel=r=>{if(r.type==='Sjakt')return r.omr.replace(/^Sjakt\s*/,'').replace(/\s*-\s*plan.*$/i,'');const m=r.omr.match(/^(J\d\.[\w.]+(?:\s*-\s*Del\s*\d)?)/);return m?m[1].replace(/\s+/g,''):r.akt.slice(0,18)};
@@ -359,34 +402,34 @@ function drawPlan(){
   const P=PL.pages[cur]||[];
   if(drawnKey!==cur){fit();drawnKey=cur;sel.clear()}
   if(!P.length){svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="currentColor" font-size="15">Ingen objekter i modellen på dette planet</text>';svg.removeAttribute('viewBox');updBar();return}
-  let bg='',fg='',lab='',cutL='';const zc={};
+  syncParts();let bg='',fg='',lab='',cutL='';const zc={};
   for(const o of P){if(inLayer(o))continue;bg+=`<path class="${layer==='d'?'wall-bg':'bg'}" d="${o.g}"/>`}
   for(const o of P){if(!inLayer(o))continue;const e=effO(o),c=e.st?COL[e.st]||'var(--ikke)':'#e6ebfa',s=sel.has(o.id);
     const gc=layer==='d'&&!hd?regO(o.id):null;
-    if(gc&&gc.cut&&gc.cut.p1){const sp=splitG(o.g,gc.cut);
-      fg+=`<path class="obj${s?' s':''} own" data-id="${esc(o.id)}" d="${sp.cast}" fill="${COL['Ferdig']}" fill-rule="evenodd"/><path class="obj${s?' s':''} own" data-id="${esc(o.id)}" d="${sp.rest}" fill="${COL[gc.cut.rest.status]||'var(--ikke)'}" fill-rule="evenodd"/>`;
-      cutL+=`<line x1="${gc.cut.p1[0]}" y1="${gc.cut.p1[1]}" x2="${gc.cut.p2[0]}" y2="${gc.cut.p2[1]}" class="cutl"/>`}
+    if(gc&&gc.cut&&OBJ[PID(o.id,0)]){for(let i=0;i<2;i++){const q=OBJ[PID(o.id,i)];if(!q)continue;const eq=effO(q),cid='cp'+(cpN++);
+        fg+=`<clipPath id="${cid}"><path d="${polyD(q.clip)}"/></clipPath><path class="obj${sel.has(q.id)?' s':''} own" data-id="${esc(q.id)}" d="${q.g}" clip-path="url(#${cid})" fill="${COL[eq.st]||'var(--ikke)'}" fill-rule="evenodd"/>`}
+      cutL+=`<path d="${lineD(cpts(gc.cut))}" fill="none" class="cutl"/>`}
     else fg+=`<path class="obj${s?' s':''}${e.own?' own':''}" data-id="${esc(o.id)}" d="${o.g}" fill="${c}" fill-rule="evenodd"/>`;
     if(o.u){const z=zc[o.u]||(zc[o.u]={x:0,y:0,n:0});z.x+=o.p[0];z.y+=o.p[1];z.n++}
-    if(o.c==='S'||layer==='d')lab+=`<text class="lbl on" x="${o.p[0]}" y="${o.p[1]}">${esc(o.n)}</text>`}
+    if(o.c==='S'||layer==='d'){if(gc&&gc.cut&&OBJ[PID(o.id,0)])for(let i=0;i<2;i++){const q=OBJ[PID(o.id,i)];lab+=`<text class="lbl on" x="${q.p[0]}" y="${q.p[1]}">${esc(o.n)}-${i+1}</text>`}else lab+=`<text class="lbl on" x="${o.p[0]}" y="${o.p[1]}">${esc(o.n)}</text>`}}
   for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;lab+=`<text class="lbl" x="${(z.x/z.n).toFixed(1)}" y="${(z.y/z.n).toFixed(1)}">${esc(zoneLabel(r))}</text>`}
   if(cutMode){const o=OBJ[cutMode.id];if(o){const p=cutMode.pts;
-    if(cutMode.stage==='side'){const A=splitG(o.g,{p1:p[0],p2:p[1],side:1}),B=splitG(o.g,{p1:p[0],p2:p[1],side:-1});cutL+=`<path d="${A.cast}" class="cpa"/><path d="${B.cast}" class="cpb"/>`}
+    if(cutMode.stage==='side'){const A=region(o.g,p,1),B=region(o.g,p,-1);cutL+=`<clipPath id="cpA"><path d="${polyD(A)}"/></clipPath><clipPath id="cpB"><path d="${polyD(B)}"/></clipPath><path d="${o.g}" clip-path="url(#cpA)" fill-rule="evenodd" class="cpa"/><path d="${o.g}" clip-path="url(#cpB)" fill-rule="evenodd" class="cpb"/>`}
     else cutL+=`<path d="${o.g}" class="cpa"/>`;
-    if(p.length===2)cutL+=`<line x1="${p[0][0]}" y1="${p[0][1]}" x2="${p[1][0]}" y2="${p[1][1]}" class="cutl on"/>`;
+    if(p.length>=2)cutL+=`<path d="${lineD(p)}" fill="none" class="cutl on"/>`;
     for(const q of p)cutL+=`<circle cx="${q[0]}" cy="${q[1]}" class="cpt"/>`}}
   svg.innerHTML=bg+fg+cutL+lab;applyVB();updBar();
 }
 function updBar(){const n=sel.size;
-  if(cutMode){$('selN').textContent=cutMode.stage==='pts'?`Støpeskjøt: trykk punkt ${cutMode.pts.length+1} av 2 (på hver side av dekket)`:'Trykk på delen av dekket som ER støpt';
-    $('bZone').hidden=true;$('bReg').hidden=true;$('bCut').hidden=true;$('bClr').textContent='Avbryt';$('bClr').disabled=false;return}
-  $('bZone').hidden=false;$('bReg').hidden=false;$('bClr').textContent='Tøm';
-  $('bCut').hidden=!(view==='plan'&&layer==='d'&&n===1&&!hd&&!RO);if(hd){$('selN').textContent=`Historisk front ${hd} – kun visning`;$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}if(RO){$('selN').textContent='Kun lesetilgang';$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}$('selN').textContent=n?`${n} valgt`:'Trykk på objekter for å velge dem';$('bReg').disabled=!n;$('bClr').disabled=!n;$('bZone').disabled=!lastU;
+  if(cutMode){const np=cutMode.pts.length;$('selN').textContent=cutMode.stage==='pts'?(np<2?`Støpeskjøt: trykk punkt ${np+1} (start utenfor dekket)`:`${np} punkter. Trykk flere knekkpunkter, avslutt med dobbelttrykk eller Ferdig`):'Trykk på delen av dekket som ER støpt';
+    $('bZone').hidden=cutMode.stage!=='pts'||!np;$('bZone').textContent='Angre punkt';$('bZone').disabled=false;$('bReg').hidden=cutMode.stage!=='pts';$('bReg').textContent='Ferdig';$('bReg').disabled=np<2;$('bCut').hidden=true;$('bClr').textContent='Avbryt';$('bClr').disabled=false;return}
+  $('bZone').hidden=false;$('bReg').hidden=false;$('bReg').textContent='Registrer';$('bClr').textContent='Tøm';
+  {const one=n===1?OBJ[[...sel][0]]:null;$('bCut').hidden=!(view==='plan'&&layer==='d'&&one&&one.c==='D'&&!one.parent&&!hd&&!RO)}if(hd){$('selN').textContent=`Historisk front ${hd} – kun visning`;$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}if(RO){$('selN').textContent='Kun lesetilgang';$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}$('selN').textContent=n?`${n} valgt`:'Trykk på objekter for å velge dem';$('bReg').disabled=!n;$('bClr').disabled=!n;$('bZone').disabled=!lastU;
   $('bZone').textContent=lastU&&BY[lastU]?`Velg hele ${zoneLabel(BY[lastU])}`:'Velg hele sonen'}
 function pick(cx,cy){
   const svg=$('svg'),els=document.elementsFromPoint(cx,cy).filter(x=>x.classList&&x.classList.contains('obj'));if(!els.length)return null;
   const m=svg.getScreenCTM();if(!m)return els[0].dataset.id;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());
-  const inF=els.filter(x=>{try{return x.isPointInFill(p)}catch(e){return false}});
+  const inF=els.filter(x=>{try{const o=OBJ[x.dataset.id];return x.isPointInFill(p)&&(!o||!o.clip||pip(o.clip,p.x,p.y))}catch(e){return false}});
   const cand=(inF.length?inF:els).map(x=>OBJ[x.dataset.id]).filter(Boolean);
   cand.sort((a,b)=>inF.length?a.a-b.a:Math.hypot(a.p[0]-p.x,a.p[1]-p.y)-Math.hypot(b.p[0]-p.x,b.p[1]-p.y));
   return cand[0]?.id||null}
@@ -413,10 +456,10 @@ function pick(cx,cy){
   $('zAll').onclick=()=>{fit();applyVB()};
   const ro=new ResizeObserver(()=>{if(PL&&view==='plan'&&!vb){fit();applyVB()}});ro.observe(box);
 }
-$('bReg').onclick=()=>openObjForm([...sel]);
+$('bReg').onclick=()=>{if(cutMode){cutDone();return}openObjForm([...sel])};
 $('bClr').onclick=()=>{if(cutMode){cutMode=null;drawPlan();return}sel.clear();redrawSel()};
-$('bCut').onclick=()=>{const id=[...sel][0];if(!id||!OBJ[id]||OBJ[id].c!=='D')return;cutMode={id,pts:[],stage:'pts'};drawPlan()};
-$('bZone').onclick=()=>{if(!lastU||!PL)return;if(view==='3d'){for(const o of Object.values(OBJ))if(o.u===lastU&&vis3(o))sel.add(o.id)}else for(const o of PL.pages[cur]||[])if(o.u===lastU&&inLayer(o))sel.add(o.id);redrawSel()};
+$('bCut').onclick=()=>{const id=[...sel][0];if(!id||!OBJ[id]||OBJ[id].c!=='D'||OBJ[id].parent)return;cutMode={id,pts:[],stage:'pts'};lastTap=null;drawPlan()};
+$('bZone').onclick=()=>{if(cutMode){cutMode.pts.pop();drawPlan();return}if(!lastU||!PL)return;if(view==='3d'){for(const o of Object.values(OBJ))if(o.u===lastU&&vis3(o))sel.add(o.id)}else for(const o of PL.pages[cur]||[])if(o.u===lastU&&inLayer(o))for(const i of expandCut([o.id]))sel.add(i);redrawSel()};
 function redrawSel(){if(view==='3d'){update3D();updBar()}else drawPlan()}
 document.querySelector('.lay:not(#m3ctl)').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;layer=b.dataset.l;sel.clear();cutMode=null;lastU=null;document.querySelectorAll('.lay:not(#m3ctl) button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawPlan()};
 document.querySelector('.vt').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;view=b.dataset.v;ls.set('view',view);document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};

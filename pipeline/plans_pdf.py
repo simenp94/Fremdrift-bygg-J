@@ -49,16 +49,26 @@ SD = next(iter(info.values()))[1]['Statusdato']; SRC = next(iter(info.values()))
 storeys = sorted(f.by_type('IfcBuildingStorey'), key=lambda s: s.Elevation or 0)
 from shapely.geometry import LineString
 def split_cut(g, ps):
+    """Deler et dekke langs støpeskjøten (knekt linje). Gir (del1, del2, linje) eller None."""
+    from shapely.ops import split
+    from shapely.geometry import Point, box
     try:
-        x1, y1, x2, y2 = map(float, ps['Støpeskjøt_linje'].split()); px, py = map(float, ps['Støpt_punkt'].split())
+        v = list(map(float, ps['Støpeskjøt_linje'].split())); P = [np.array(v[i:i + 2]) for i in range(0, len(v) - 1, 2)]
+        px, py = map(float, ps['Del1_punkt'].split())
     except Exception:
         return None
-    a_, b_ = np.array([x1, y1]), np.array([x2, y2]); d = b_ - a_; L = np.linalg.norm(d)
-    if L < 1e-6: return None
-    d = d / L; n = np.array([-d[1], d[0]]); big = 1e4
-    v = np.array([px, py]) - a_; side = 1 if d[0] * v[1] - d[1] * v[0] >= 0 else -1
-    half = lambda sg: Polygon([a_ - d * big, b_ + d * big, b_ + d * big + sg * n * big, a_ - d * big + sg * n * big])
-    return g.intersection(half(side)), g.intersection(half(-side)), (a_, b_)
+    if len(P) < 2: return None
+    x0, y0, x1, y1 = g.bounds; H = max(x1 - x0, y1 - y0) * 4 + 10; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    def ext(a, b):
+        d = a - b; L = np.linalg.norm(d)
+        return a + d / L * 3 * H if L > 1e-9 else a
+    line = LineString([ext(P[0], P[1])] + P + [ext(P[-1], P[-2])])
+    parts = list(split(box(cx - H, cy - H, cx + H, cy + H), line).geoms)
+    if len(parts) < 2: return None
+    pt = Point(px, py)
+    R1 = min(parts, key=lambda r: r.distance(pt))
+    R2 = unary_union([r for r in parts if r is not R1])
+    return g.intersection(R1), g.intersection(R2), LineString(P)
 def draw_geom(ax, g, fc, ec, lw, z, alpha=1):
     geoms = getattr(g, 'geoms', [g])
     for p in geoms:
@@ -106,11 +116,11 @@ with PdfPages(sys.argv[2]) as pdf:
             z = 1 if cls=='IfcSlab' else 2 if cls in ('IfcFooting','IfcBeam') else 3
             alpha = 0.55 if cls=='IfcSlab' else 1
             cut = split_cut(g, ps)
-            if cut:   # justert støpeskjøt: støpt del grønn, resten med reststatus, skjøt stiplet
-                cast, rest, (a_, b_) = cut
-                draw_geom(ax, cast, COLORS['Ferdig'], '#888', 0.15, z, alpha)
-                draw_geom(ax, rest, COLORS.get(ps.get('Rest_status') or '', COLORS['Ikke startet']), '#888', 0.15, z, alpha)
-                seg = g.intersection(LineString([a_ - (b_ - a_) * 50, b_ + (b_ - a_) * 50]))
+            if cut:   # dekke delt med støpeskjøt: hver del med egen status, skjøt stiplet
+                p1, p2, ln0 = cut
+                draw_geom(ax, p1, COLORS.get(ps.get('Del1_status') or '', COLORS['Ferdig']), '#888', 0.15, z, alpha)
+                draw_geom(ax, p2, COLORS.get(ps.get('Del2_status') or '', COLORS['Ikke startet']), '#888', 0.15, z, alpha)
+                seg = g.intersection(ln0)
                 for ln in getattr(seg, 'geoms', [seg]):
                     if ln.geom_type == 'LineString': ax.plot(*ln.xy, color='#0b4a8b', lw=1.2, ls='--', zorder=z + 0.5)
             else:
