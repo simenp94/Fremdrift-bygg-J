@@ -80,7 +80,7 @@ def split_cut(g, ps):
             if j < len(halves) and len(halves[j]) >= 2:
                 hj = min(halves[j], key=lambda r: r.distance(pt))
                 geom = geom.intersection(hj)
-        out.append((geom, ps.get(f'Del{k}_status') or 'Ikke startet', js))
+        out.append((geom, ps.get(f'Del{k}_status') or ps.get('Aktivitet_status') or 'Ikke startet', js))
     lines = []
     for j, P in enumerate(J):
         if len(P) < 2: continue
@@ -136,7 +136,7 @@ with PdfPages(sys.argv[2]) as pdf:
             cut = split_cut(g, ps)
             if cut:   # dekke delt med støpeskjøter: hver del med egen status, skjøtene stiplet
                 parts, lines = cut
-                for pg, pst in parts: draw_geom(ax, pg, COLORS.get(pst, COLORS['Ikke startet']), '#888', 0.15, z, alpha)
+                for pg, pst in parts: draw_geom(ax, pg, COLORS.get(pst) or COLORS.get(ps.get('Aktivitet_status'), COLORS['Ikke startet']), '#888', 0.15, z, alpha)
                 for ln0 in lines:
                     seg = g.intersection(ln0)
                     for ln in getattr(seg, 'geoms', [seg]):

@@ -191,6 +191,8 @@ OBJR = {}; DELER = {}
 if OBJEKTER:
     with open(OBJEKTER, encoding='utf-8-sig', newline='') as fh:
         for r in csv.DictReader(fh, delimiter=';'):
+            if r.get('GlobalId') and r.get('Del'):
+                DELER.setdefault(r['GlobalId'], []).append(r); continue
             if not (r.get('GlobalId') and r.get('Kontrollert status')): continue
             if r.get('Del'): DELER.setdefault(r['GlobalId'], []).append(r)   # del av dekke delt med støpeskjøter
             else: OBJR[r['GlobalId']] = r
@@ -324,7 +326,7 @@ for e in f.by_type('IfcElement'):
             vals.update({'Støpeskjøter': o['Støpeskjøter'], 'Antall_deler': len(dl)})
             for r in dl:
                 n = r['Del']
-                vals.update({f'Del{n}_status': r.get('Kontrollert status') or '', f'Del{n}_prosent': float(r.get('Kontrollert %') or 0),
+                vals.update({f'Del{n}_status': r.get('Kontrollert status') or 'Følger aktivitet', f'Del{n}_prosent': float(r.get('Kontrollert %') or 0),
                              f'Del{n}_andel': float(r.get('Del andel %') or 0), f'Del{n}_punkt': r.get('Del punkt') or '',
                              f'Del{n}_skjøter': r.get('Del skjøter') or '', f'Del{n}_kontrolldato': r.get('Kontrolldato') or ''})
         stt = stt_o

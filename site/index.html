@@ -181,6 +181,8 @@ const regA=uid=>{const g=regA0(uid),r=BY[uid];return g&&r&&stale(g,r.mpct)?null:
 const regO0=gid=>('obj/'+okey(gid)) in pending?pending['obj/'+okey(gid)]:objDb[okey(gid)]||null;
 // Støpeskjøter: cut={joints:[{pts,c}],parts:[{c:[[joint,side],...],a(andel),status,pct,dato,av,kom,t,hist}]}. Eldre format (én skjøt) leses om.
 const RGC=new Map();
+// del uten egen registrering følger aktiviteten (kontrolldokument/MPP)
+const partPct=(q,o)=>{if(q.status)return pctOf(q);const r=BY[o.u];if(!r)return 0;const a=regA(r.uid);return a?pctOf(a):r.mpct};
 function RG(o,nc,j,sd){const k=o.id+'|'+JSON.stringify(nc.joints[j].pts)+'|'+sd;let r=RGC.get(k);if(!r){r=region(o.g,nc.joints[j].pts,sd);RGC.set(k,r)}return r}
 function normCut(id,g){if(!g||!g.cut)return null;const c=g.cut;if(c.joints)return c;const o=OBJ[id];if(!o||!(c.pts||c.p1))return null;const P=cpts(c);let sd=c.side;
   if(!c.pts){const[a,b]=P,m=[(a[0]+b[0])/2,(a[1]+b[1])/2],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,t=[m[0]-(b[1]-a[1])/L*0.01,m[1]+(b[0]-a[0])/L*0.01],sgn=sideOf(t,a,b)>=0?1:-1;sd=pip(region(o.g,P,1),t[0],t[1])===(sgn===c.side)?1:-1}
@@ -192,7 +194,7 @@ function partsInfo(o,nc){const rs=rings(o.g);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;f
   for(let i=0;i<N;i++)for(let j=0;j<N;j++){const x=x0+(i+.5)*sx,y=y0+(j+.5)*sy;if(!inRings(rs,x,y))continue;tot++;for(let k=0;k<nc.parts.length;k++)if(inPart(o,nc,k,x,y)){P[k].push([x,y]);break}}
   const ctr=L=>{if(!L.length)return null;const m=[L.reduce((a,q)=>a+q[0],0)/L.length,L.reduce((a,q)=>a+q[1],0)/L.length];let b=L[0],bd=1e18;for(const q of L){const dd=(q[0]-m[0])**2+(q[1]-m[1])**2;if(dd<bd){bd=dd;b=q}}return b};
   return{share:P.map(L=>tot?L.length/tot:0),c:P.map(ctr)}}
-const regO=gid=>{const P=OBJ[gid];if(P&&P.parent){const g=regO(P.parent),nc=normCut(P.parent,g);const q=nc&&nc.parts[P.pi];return q?{...g,cut:undefined,...q,hist:q.hist||[]}:null}const g=regO0(gid);if(!g)return null;const r=BY[String(g.uid??'')];return r&&stale(g,r.mpct)?null:g};
+const regO=gid=>{const P=OBJ[gid];if(P&&P.parent){const g=regO(P.parent),nc=normCut(P.parent,g);const q=nc&&nc.parts[P.pi];return q&&q.status?{...g,cut:undefined,...q,hist:q.hist||[]}:null}const g=regO0(gid);if(!g)return null;const r=BY[String(g.uid??'')];return r&&stale(g,r.mpct)?null:g};
 const pctOf=g=>g.status==='Ferdig'?100:g.status==='Ikke startet'?0:(g.pct??50);
 let OBJ={},OBU={}; // id -> object (first page), uid -> [ids]
 // Støpeskjøt: et delt dekke blir to egne objekter <GlobalId>-1 (støpt side) og <GlobalId>-2. Data ligger i foreldrens obj-dokument (cut.parts).
@@ -293,12 +295,13 @@ function save(clear){
   if(edit.kind==='a'){const uid=edit.uid;pending['reg/'+uid]=clear?null:mk(regA(uid),{uid:+uid})}
   else if(edit.kind==='cut'){const id=edit.id,o=OBJ[id],k='obj/'+okey(id);
     if(clear)pending[k]=null;else{const cur0=(k in pending&&pending[k])?pending[k]:regO0(id),x=mk(cur0,{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n}),nc=buildCut(id,edit.cut),rp=fs==='Pågår'?+$('pct').value:fs==='Ferdig'?100:0;
-      const A=nc.parts[nc.pk],B=nc.parts[nc.parts.length-1];Object.assign(A,{status:'Ferdig',pct:100,dato:x.dato,av:x.av,kom:'',t:x.t,hist:[]});Object.assign(B,{status:fs,pct:rp,dato:x.dato,av:x.av,kom:x.kom,t:x.t,hist:[]});
-      const pct=Math.round(nc.parts.reduce((t,q)=>t+q.a*pctOf(q),0));x.status=pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår';x.pct=pct;delete nc.pk;x.cut=nc;pending[k]=x}}
+      // bare delen som ble trykket på (nc.pk) får registreringen; den andre delen beholder status fra før delingen
+      const A=nc.parts[nc.pk],q=mk(A.status?A:null,{});Object.assign(A,{status:q.status,pct:q.pct,dato:q.dato,av:q.av,kom:q.kom,t:q.t,hist:q.hist});
+      const pct=Math.round(nc.parts.reduce((t,r)=>t+(r.a||0)*partPct(r,o),0));x.status=pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår';x.pct=pct;delete nc.pk;x.cut=nc;pending[k]=x}}
   else{for(const id of edit.ids){const o=OBJ[id];
     if(o.parent){const k='obj/'+okey(o.parent);if(clear){pending[k]=null;continue}const cur0=(k in pending&&pending[k])?pending[k]:regO0(o.parent),nc0=normCut(o.parent,cur0);if(!nc0)continue;
       const nc={joints:nc0.joints,parts:nc0.parts.map(q=>({...q}))},q=mk(nc.parts[o.pi],{});nc.parts[o.pi]={...nc.parts[o.pi],status:q.status,pct:q.pct,dato:q.dato,av:q.av,kom:q.kom,t:q.t,hist:q.hist};
-      const pct=Math.round(nc.parts.reduce((t,r)=>t+(r.a||0)*pctOf(r),0));
+      const pct=Math.round(nc.parts.reduce((t,r)=>t+(r.a||0)*partPct(r,o),0));
       pending[k]={...cur0,by:(ME&&ME.id)||cur0.by||null,status:pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår',pct,dato:q.dato,av:q.av,t:q.t,cut:nc};continue}
     pending['obj/'+okey(id)]=clear?null:mk(regO(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n})}}
   const n=edit.kind==='o'?edit.ids.length:1;cutMode=null;syncParts();
@@ -332,7 +335,7 @@ function csvO(){
   for(const id of Object.keys(OBJ)){if(OBJ[id].parent)continue;const g=regO(id);if(!g)continue;const o=OBJ[id],r=BY[o.u],base=[id,KN[o.c]||'',o.n,o.st.replace('J0-',''),o.z,o.u,r?r.akt:''];
     const nc=PL&&PL.ox!=null?normCut(id,g):null;
     L.push([...base,g.status,g.pct,g.dato,g.av,g.kom,'',nc?nc.joints.map(j=>j.pts.map(T).join(' ')).join(' | '):'','','',''].map(cq).join(';'));
-    if(nc)nc.parts.forEach((q,i)=>{const po=OBJ[PID(id,i)];L.push([id,KN[o.c]||'',o.n+' del '+(i+1),...base.slice(3),q.status,pctOf(q),q.dato,q.av,q.kom,i+1,'',po?T(po.p):'',Math.round((q.a||0)*1000)/10,q.c.map(([j])=>j+1).join(' ')].map(cq).join(';'))})}
+    if(nc)nc.parts.forEach((q,i)=>{const po=OBJ[PID(id,i)];L.push([id,KN[o.c]||'',o.n+' del '+(i+1),...base.slice(3),q.status||'',q.status?pctOf(q):'',q.dato||'',q.av||'',q.kom||'',i+1,'',po?T(po.p):'',Math.round((q.a||0)*1000)/10,q.c.map(([j])=>j+1).join(' ')].map(cq).join(';'))})}
   return '﻿'+L.join('\r\n');
 }
 function doExport(){
@@ -392,15 +395,15 @@ function cutTap(cx,cy){const m=$('svg').getScreenCTM();if(!m)return;const q=new 
   if(a1<0.003||a2<0.003){toast('Streken må gå helt gjennom delen');cutMode={...cutMode,pts:[],stage:'pts'};drawPlan();return}
   c.a1=a1;c.a2=a2;openCutForm(cutMode.id,c)}
 function buildCut(id,c){const k='obj/'+okey(id),cur0=(k in pending&&pending[k])?pending[k]:regO(id),n0=normCut(id,cur0),o=OBJ[id];
-  const nc={joints:n0?n0.joints.map(j=>({...j})):[],parts:n0?n0.parts.map(q=>({...q})):[{c:[]}]},pk=c.pk<0?0:c.pk,j=nc.joints.length,old=nc.parts[pk];
-  nc.joints.push({pts:c.pts,c:old.c});nc.parts[pk]={...old,c:[...old.c,[j,c.side]]};nc.parts.push({c:[...old.c,[j,-c.side]]});
+  const g0=!n0&&cur0&&!cur0.cut?cur0:null,nc={joints:n0?n0.joints.map(j=>({...j})):[],parts:n0?n0.parts.map(q=>({...q})):[g0?{c:[],status:g0.status,pct:g0.pct,dato:g0.dato,av:g0.av,kom:g0.kom,t:g0.t,hist:g0.hist||[]}:{c:[]}]},pk=c.pk<0?0:c.pk,j=nc.joints.length,old=nc.parts[pk];
+  nc.joints.push({pts:c.pts,c:old.c});nc.parts[pk]={...old,c:[...old.c,[j,c.side]]};nc.parts.push({...old,c:[...old.c,[j,-c.side]]});
   const inf=partsInfo(o,nc);nc.parts.forEach((q,i)=>q.a=+inf.share[i].toFixed(4));nc.pk=pk;return nc}
 function cutDone(){if(!cutMode||cutMode.stage!=='pts')return;if(cutMode.pts.length<2){toast('Trykk minst to punkter');return}cutMode.stage='side';drawPlan()}
 function openCutForm(id,c){const o=OBJ[id],nn=(normCut(id,regO(id))?.parts.length||1)+1;edit={kind:'cut',id,cut:c};
   $('sT').textContent=`Dekke ${o.n} – justert støpeskjøt`;
-  $('sSub').textContent=`${c.pk<0?'Dekket deles i to objekter':'Delen deles i to'}: del ${(c.pk<0?0:c.pk)+1} (støpt, ${Math.round(c.a1*100)} % av dekket) settes til Ferdig. Velg status for del ${nn} (gjenstår, ${Math.round(c.a2*100)} %). Etterpå kan hver del trykkes på, registreres eller deles videre. Kontrollområde ${o.z}.`;
+  $('sSub').textContent=`${c.pk<0?'Dekket deles i to objekter':'Delen deles i to'}. Det du registrerer her gjelder bare del ${(c.pk<0?0:c.pk)+1} (den du trykket på, ${Math.round(c.a1*100)} % av dekket). Del ${nn} (${Math.round(c.a2*100)} %) beholder statusen den hadde. Kontrollområde ${o.z}.`;
   $('bClear').textContent='Fjern registrering og støpeskjøt';$('hist').innerHTML=histHTML(regO0(id));
-  const g=regO0(id);fillForm({status:'Ikke startet',pct:0,kom:''},0);$('bClear').style.display=g?'':'none'}
+  const g=regO0(id);fillForm({status:'Ferdig',pct:100,kom:''},100);$('bClear').style.display=g?'':'none'}
 // --- plan
 let vb=null,fitVB=null,sel=new Set(),lastU=null;
 const zoneLabel=r=>{if(r.type==='Sjakt')return r.omr.replace(/^Sjakt\s*/,'').replace(/\s*-\s*plan.*$/i,'');const m=r.omr.match(/^(J\d\.[\w.]+(?:\s*-\s*Del\s*\d)?)/);return m?m[1].replace(/\s+/g,''):r.akt.slice(0,18)};
@@ -438,7 +441,7 @@ function drawPlan(){
   svg.innerHTML=bg+fg+cutL+lab;applyVB();updBar();
 }
 function updBar(){const n=sel.size;
-  if(cutMode){const np=cutMode.pts.length;$('selN').textContent=cutMode.stage==='pts'?(np<2?`Støpeskjøt: trykk punkt ${np+1} (start utenfor dekket)`:`${np} punkter. Trykk flere knekkpunkter, avslutt med dobbelttrykk eller Ferdig`):'Trykk på delen av dekket som ER støpt';
+  if(cutMode){const np=cutMode.pts.length;$('selN').textContent=cutMode.stage==='pts'?(np<2?`Støpeskjøt: trykk punkt ${np+1} (start utenfor dekket)`:`${np} punkter. Trykk flere knekkpunkter, avslutt med dobbelttrykk eller Ferdig`):'Trykk på delen som er støpt (den du skal registrere)';
     $('bZone').hidden=cutMode.stage!=='pts'||!np;$('bZone').textContent='Angre punkt';$('bZone').disabled=false;$('bReg').hidden=cutMode.stage!=='pts';$('bReg').textContent='Ferdig';$('bReg').disabled=np<2;$('bCut').hidden=true;$('bClr').textContent='Avbryt';$('bClr').disabled=false;return}
   $('bZone').hidden=false;$('bReg').hidden=false;$('bReg').textContent='Registrer';$('bClr').textContent='Tøm';
   {const one=n===1?OBJ[[...sel][0]]:null;$('bCut').hidden=!(view==='plan'&&layer==='d'&&one&&one.c==='D'&&!hd&&!RO&&(one.parent||!isCut(one.id)))}if(hd){$('selN').textContent=`Historisk front ${hd} – kun visning`;$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}if(RO){$('selN').textContent='Kun lesetilgang';$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}$('selN').textContent=n?`${n} valgt`:'Trykk på objekter for å velge dem';$('bReg').disabled=!n;$('bClr').disabled=!n;$('bZone').disabled=!lastU;
