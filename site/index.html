@@ -342,11 +342,14 @@ function doExport(){
   const na=R.filter(r=>regA(r.uid)||eff(r).src==='Obj').length,no=Object.keys(OBJ).filter(i=>!OBJ[i].parent&&regO(i)).length;
   $('s2T').textContent='Eksport';
   $('s2B').innerHTML=`<p class="sub">${na} aktiviteter og ${no} objekter er registrert. Aktivitetsfilen har kolonnene fra kontrolldokumentet (objektregistreringer er summert opp). Objektfilen har én rad per registrert objekt med GlobalId, og brukes til å fargelegge enkeltobjekter i IFC.</p>
-  <div class="acts"><button class="save" data-x="a">Aktiviteter (.csv)</button><button class="save" data-x="o">Objekter (.csv)</button></div><div class="acts"><button class="ghost" data-x="ca">Kopier aktiviteter</button><button class="ghost" data-x="co">Kopier objekter</button></div>
+  <div class="acts"><button class="save" data-x="p" style="flex:1 1 100%">Statusplaner per etasje (.pdf)</button></div><div class="acts"><button class="save" data-x="a">Aktiviteter (.csv)</button><button class="save" data-x="o">Objekter (.csv)</button></div><div class="acts"><button class="ghost" data-x="ca">Kopier aktiviteter</button><button class="ghost" data-x="co">Kopier objekter</button></div>
   <p class="note">Last ned begge filene og legg dem i prosjektet hos Claude for å oppdatere kontrolldokumentet og IFC-modellen.</p>`;
   $('sheet2').classList.add('on');
 }
-$('s2B').addEventListener('click',async e=>{const b=e.target.closest('[data-x]');if(!b)return;const x=b.dataset.x,data=x.endsWith('a')?csvA():csvO(),name=`Bygg_J_${x.endsWith('a')?'aktiviteter':'objekter'}_${today()}.csv`;
+$('s2B').addEventListener('click',async e=>{const b=e.target.closest('[data-x]');if(!b)return;
+  if(b.dataset.x==='p'){if(!PL){toast('Plantegningen er ikke lastet ennå');return}let pdf;try{b.disabled=true;b.textContent='Lager PDF …';await new Promise(r=>setTimeout(r,30));pdf=pdfPlans()}finally{b.disabled=false;b.textContent='Statusplaner per etasje (.pdf)'}
+    try{const dl=await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:`Bygg_J_statusplaner_${hd||today()}.pdf`,data:pdf});toast('Eksportert')}catch(err){toast(err&&err.code==='declined'?'Avbrutt':'Nedlasting ikke tilgjengelig')}return}
+  const x=b.dataset.x,data=x.endsWith('a')?csvA():csvO(),name=`Bygg_J_${x.endsWith('a')?'aktiviteter':'objekter'}_${today()}.csv`;
   if(x[0]==='c'){try{await navigator.clipboard.writeText(data.slice(1));toast('Kopiert')}catch(err){toast('Kopiering ble avvist')}return}
   try{const dl=await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:name,data});toast('Eksportert')}catch(err){toast('Nedlasting ikke tilgjengelig – bruk Kopier')}});
 function showMine(){
@@ -358,6 +361,55 @@ function showMine(){
   $('sheet2').classList.add('on');
 }
 
+// --- PDF: statusplan per etasje (samme oppsett som skriptets PDF), laget i nettleseren uten biblioteker
+function pdfPlans(){
+  const W=1190.55,H=841.89,WA={'æ':230,'ø':248,'å':229,'Æ':198,'Ø':216,'Å':197,'é':233,'è':232,'ö':246,'ä':228,'ü':252,'Ö':214,'Ä':196,'Ü':220,'–':150,'—':151,'·':183,'«':171,'»':187,'…':133,'°':176,'’':146,'²':178};
+  const es=t=>{let o='';for(const ch of String(t??'')){if(ch==='→'){o+='->';continue}const c=ch.charCodeAt(0);if(ch==='('||ch===')'||ch==='\\')o+='\\'+ch;else if(c>=32&&c<127)o+=ch;else if(WA[ch])o+='\\'+WA[ch].toString(8).padStart(3,'0');else o+='?'}return o};
+  const rgb=h=>{const n=typeof h==='number'?h:parseInt(String(h).replace('#',''),16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255].map(v=>v.toFixed(3)).join(' ')};
+  const f2=v=>(+v).toFixed(2),cut=(t,n)=>t.length>n?t.slice(0,n-1)+'…':t;
+  const txt=(x,y,sz,t,bold,col)=>`BT ${col?rgb(col)+' rg ':'0.11 0.12 0.11 rg '}/${bold?'F2':'F1'} ${sz} Tf ${f2(x)} ${f2(y)} Td (${es(t)}) Tj ET\n`;
+  const SC={...HEX,'Ikke koblet':0xe6ebfa};
+  // felles målestokk for alle etasjer
+  const st=STO.filter(e=>(PL.pages[e]||[]).length);let bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
+  for(const e of st)for(const o of PL.pages[e])for(const n of o.g.match(/-?[\d.]+ -?[\d.]+/g)||[]){const[x,y]=n.split(' ').map(Number);bx0=Math.min(bx0,x);by0=Math.min(by0,y);bx1=Math.max(bx1,x);by1=Math.max(by1,y)}
+  const DX0=30,DX1=800,DY0=52,DY1=H-78,k=Math.min((DX1-DX0)/(bx1-bx0),(DY1-DY0)/(by1-by0)),ox=DX0+((DX1-DX0)-(bx1-bx0)*k)/2,oy=DY1-((DY1-DY0)-(by1-by0)*k)/2;
+  const X=x=>ox+(x-bx0)*k,Y=y=>oy-(y-by0)*k;
+  const pth=d=>rings(d).filter(r=>r.length>=3).map(r=>r.map((q,i)=>`${f2(X(q[0]))} ${f2(Y(q[1]))} ${i?'l':'m'}`).join(' ')+' h').join(' ')+'\n';
+  const pts=P=>P.map((q,i)=>`${f2(X(q[0]))} ${f2(Y(q[1]))} ${i?'l':'m'}`).join(' ')+'\n';
+  const kilde=hd?`Historisk front ${hd} (MPP)`:`MPP ${SDATE||''} + registreringer i appen`,dato=hd||today();
+  syncParts();const pages=[];
+  for(const e of st){const lv=e.replace('J0-',''),P=PL.pages[e];let c='';
+    c+=txt(30,H-40,20,`Bygg J – Plan ${lv} med dekke over ${lv}`,true);
+    c+=txt(30,H-56,8.5,`Fremdriftsstatus pr. ${dato}  ·  Kilde: ${kilde}  ·  vegger/søyler heltrukket · dekke over planet halvtransparent · støpeskjøter stiplet · orientert som AFs sonekart`,false,0x555555);
+    const objs=[...P].sort((a,b)=>(a.c==='D'?0:1)-(b.c==='D'?0:1)),zc={};
+    for(const o of objs){const isD=o.c==='D',gc=!hd&&isD?regO(o.id):null,nc=gc&&OBJ[PID(o.id,0)]?normCut(o.id,gc):null;
+      const pre=isD?'q /GS1 gs ':'q ',sw=isD?'0.6 0.6 0.6 RG 0.15 w ':'0.2 0.2 0.2 RG 0.3 w ';
+      const colO=ob=>{const ef=effO(ob);return ef.st?(SC[ef.st]??0xb3b8bf):0xe6ebfa};
+      if(nc){nc.parts.forEach((_,i)=>{const q=OBJ[PID(o.id,i)];if(!q)return;c+='q '+q.cons.map(R=>pts(R).trim()+' h W n').join(' ')+'\n'+pre+rgb(colO(q))+' rg '+sw+'\n'+pth(o.g)+'B*\nQ Q\n'});
+        nc.joints.forEach(jn=>{c+='q '+pth(o.g).trim()+' W* n '+jn.c.map(([j,sd])=>pts(RG(o,nc,j,sd)).trim()+' h W n').join(' ')+'\n0.043 0.29 0.545 RG 1.1 w [3 2] 0 d\n'+pts(jn.pts)+'S\nQ\n'})}
+      else c+=pre+rgb(colO(o))+' rg '+sw+'\n'+pth(o.g)+'B*\nQ\n';
+      if(o.u){const z=zc[o.u]||(zc[o.u]={x:0,y:0,n:0});z.x+=o.p[0];z.y+=o.p[1];z.n++}}
+    for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;const t=zoneLabel(r),x=X(z.x/z.n),y=Y(z.y/z.n),w=t.length*3.4+4;
+      c+=`q 1 1 1 rg ${f2(x-w/2)} ${f2(y-3.2)} ${f2(w)} 9 re f Q\n`+txt(x-w/2+2,y-0.5,6.2,t,true)}
+    // aktiviteter i etasjen
+    const order={'Støpesone':0,'Sjakt':1,'Etasje/fase':2},rows=R.filter(r=>r.et.includes(e)).sort((a,b)=>order[a.type]-order[b.type]||a.omr.localeCompare(b.omr,'no')||(a.ps||'').localeCompare(b.ps||''));
+    c+=txt(820,H-90,12,'Aktiviteter i etasjen',true);let y=H-110;const max=Math.floor((y-70)/20);
+    rows.slice(0,max).forEach(r=>{const ef=eff(r),nm=r.type==='Sjakt'?r.omr+' / '+r.akt:zoneLabel(r)+' / '+r.akt;
+      c+=`${rgb(SC[ef.st]??0xb3b8bf)} rg 820 ${f2(y-1)} 7 7 re f\n`+txt(831,y,7,cut(nm,62),true)+txt(831,y-8.5,6.2,`${Math.round(ef.pct)} %  ·  plan ${r.ps||''} → ${r.pe||''}  [${ef.st}]${ef.src==='Obj'?'  · fra objekter':ef.src==='Reg'?'  · kontrollert':''}`,false,0x555555);y-=20});
+    if(rows.length>max)c+=txt(820,y,7,`+ ${rows.length-max} aktiviteter til (se appens liste)`,false,0x555555);
+    // tegnforklaring
+    let lx=30;for(const[nm,h]of[['Ferdig',HEX['Ferdig']],['Pågår',HEX['Pågår']],['Pågår - forsinket',HEX['Pågår - forsinket']],['Forsinket oppstart',HEX['Forsinket oppstart']],['Ikke startet',HEX['Ikke startet']],['Ikke koblet',0xe6ebfa]]){c+=`${rgb(h)} rg 0.4 0.4 0.4 RG 0.3 w ${lx} 24 16 9 re B\n`+txt(lx+21,26,8,nm);lx+=nm.length*4.6+40}
+    c+=`0.043 0.29 0.545 RG 1.1 w [3 2] 0 d ${lx} 28.5 m ${lx+18} 28.5 l S [] 0 d\n`+txt(lx+23,26,8,'Støpeskjøt (delt dekke)');
+    c+=txt(W-200,26,7,`Laget i appen ${today()}`,false,0x777777);
+    pages.push(c)}
+  // sett sammen PDF-fila (kun ASCII, ukomprimert)
+  const ob=[],add=t=>{ob.push(t);return ob.length};
+  add('<< /Type /Catalog /Pages 2 0 R >>');add('');add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');add('<< /Type /ExtGState /ca 0.55 /CA 0.9 >>');
+  const kids=[];for(const c of pages){const ci=add(`<< /Length ${c.length} >>\nstream\n${c}endstream`);kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /ExtGState << /GS1 5 0 R >> >> /Contents ${ci} 0 R >>`))}
+  ob[1]=`<< /Type /Pages /Kids [${kids.map(i=>i+' 0 R').join(' ')}] /Count ${kids.length} >>`;
+  let out='%PDF-1.4\n';const off=[];ob.forEach((t,i)=>{off.push(out.length);out+=`${i+1} 0 obj\n${t}\nendobj\n`});
+  const xr=out.length;out+=`xref\n0 ${ob.length+1}\n0000000000 65535 f \n`+off.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${ob.length+1} /Root 1 0 R /Info << /Title (${es('Bygg J - statusplaner '+dato)}) /Producer (Fremdrift Bygg J) >> >>\nstartxref\n${xr}\n%%EOF\n`;
+  return out}
 // --- støpeskjøt på dekker
 let cutMode=null; // {id, pts:[[x,y],...], stage:'pts'|'side'}  (knekt linje, dobbelttrykk/Ferdig avslutter)
 const rings=d=>d.split('M').filter(Boolean).map(r=>r.replace(/Z\s*$/,'').split('L').map(q=>q.trim().split(/\s+/).map(Number)));

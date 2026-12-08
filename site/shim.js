@@ -39,7 +39,7 @@
     collection(col){return{onSnapshot(next,error){const h={next,error};subs[col].add(h);ready.then(()=>{start();poll()});return()=>subs[col].delete(h)}}},
     doc(path){return{set:d=>write(path,d),delete:()=>write(path,null)}}
   };
-  const downloads={async save({filename,data}){const b=new Blob([data],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}};
+  const downloads={async save({filename,data}){const ext=(filename.split('.').pop()||'').toLowerCase(),b=new Blob([data],{type:{pdf:'application/pdf',csv:'text/csv;charset=utf-8'}[ext]||'application/octet-stream'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}};
   window.claude={use:async name=>{
     if(name==='db'){if(!C.supabaseUrl||/DITT-PROSJEKT/.test(C.supabaseUrl))return null;ready=ready||ensureCode();await ready;return db}
     if(name==='downloads')return downloads;
