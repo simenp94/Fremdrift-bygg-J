@@ -317,6 +317,10 @@ for e in f.by_type('IfcElement'):
         vals.update({'Aktivitet_status': stt, 'Aktivitet_prosent': float(t['pct']) if t else 0.0, 'Status': stt_o, 'Fullført_prosent': p,
                      'Statuskilde': 'Objektregistrering', 'Objekt_kontroll_dato': o.get('Kontrolldato') or '',
                      'Objekt_kontrollert_av': o.get('Kontrollert av') or '', 'Objekt_kommentar': o.get('Kommentar') or ''})
+        if o.get('Støpeskjøt linje'):   # delvis støpt dekke: linje og punkt på støpt side, i plan-koordinater (som PDF-planene)
+            vals.update({'Støpeskjøt_linje': o['Støpeskjøt linje'], 'Støpt_punkt': o.get('Støpt punkt') or '',
+                         'Støpt_andel': float(o.get('Støpt andel %') or 0), 'Rest_status': o.get('Rest status') or '',
+                         'Rest_prosent': float(o.get('Rest %') or 0)})
         stt = stt_o
     pset = ifcopenshell.api.run('pset.add_pset', f, product=e, name='Fremdrift_MSProject')
     ifcopenshell.api.run('pset.edit_pset', f, pset=pset, properties=vals)

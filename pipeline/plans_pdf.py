@@ -47,6 +47,18 @@ allx = unary_union(good); minx,miny,maxx,maxy = allx.bounds
 sc = 1.0  # ifcopenshell.geom outputs metres
 SD = next(iter(info.values()))[1]['Statusdato']; SRC = next(iter(info.values()))[1]['Kildefil']
 storeys = sorted(f.by_type('IfcBuildingStorey'), key=lambda s: s.Elevation or 0)
+from shapely.geometry import LineString
+def split_cut(g, ps):
+    try:
+        x1, y1, x2, y2 = map(float, ps['Støpeskjøt_linje'].split()); px, py = map(float, ps['Støpt_punkt'].split())
+    except Exception:
+        return None
+    a_, b_ = np.array([x1, y1]), np.array([x2, y2]); d = b_ - a_; L = np.linalg.norm(d)
+    if L < 1e-6: return None
+    d = d / L; n = np.array([-d[1], d[0]]); big = 1e4
+    v = np.array([px, py]) - a_; side = 1 if d[0] * v[1] - d[1] * v[0] >= 0 else -1
+    half = lambda sg: Polygon([a_ - d * big, b_ + d * big, b_ + d * big + sg * n * big, a_ - d * big + sg * n * big])
+    return g.intersection(half(side)), g.intersection(half(-side)), (a_, b_)
 def draw_geom(ax, g, fc, ec, lw, z, alpha=1):
     geoms = getattr(g, 'geoms', [g])
     for p in geoms:
@@ -93,7 +105,16 @@ with PdfPages(sys.argv[2]) as pdf:
             g = foot[e.id()][0]; cls = e.is_a()
             z = 1 if cls=='IfcSlab' else 2 if cls in ('IfcFooting','IfcBeam') else 3
             alpha = 0.55 if cls=='IfcSlab' else 1
-            draw_geom(ax, g, COLORS[ps['Status']], '#333' if cls!='IfcSlab' else '#888', 0.15 if cls=='IfcSlab' else 0.3, z, alpha)
+            cut = split_cut(g, ps)
+            if cut:   # justert støpeskjøt: støpt del grønn, resten med reststatus, skjøt stiplet
+                cast, rest, (a_, b_) = cut
+                draw_geom(ax, cast, COLORS['Ferdig'], '#888', 0.15, z, alpha)
+                draw_geom(ax, rest, COLORS.get(ps.get('Rest_status') or '', COLORS['Ikke startet']), '#888', 0.15, z, alpha)
+                seg = g.intersection(LineString([a_ - (b_ - a_) * 50, b_ + (b_ - a_) * 50]))
+                for ln in getattr(seg, 'geoms', [seg]):
+                    if ln.geom_type == 'LineString': ax.plot(*ln.xy, color='#0b4a8b', lw=1.2, ls='--', zorder=z + 0.5)
+            else:
+                draw_geom(ax, g, COLORS[ps['Status']], '#333' if cls!='IfcSlab' else '#888', 0.15 if cls=='IfcSlab' else 0.3, z, alpha)
             key = ps.get('Overordnet') or ''
             if key:
                 zone_geoms[key].append(g)

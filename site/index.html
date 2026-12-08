@@ -65,6 +65,8 @@ main{padding:12px max(4vw,14px);max-width:820px;margin:0 auto}
 #m3ctl button{font-size:14px}
 .hsel{display:flex;align-items:center;gap:10px;margin-bottom:10px}.hsel label{font-weight:600;white-space:nowrap}.hsel select{flex:1}
 .hist-on .sum{border:2px dashed #0b4a8b}
+.cutl{stroke:#0b4a8b;stroke-width:calc(var(--sw)*1.2);stroke-dasharray:calc(var(--sw)*3) calc(var(--sw)*1.5);pointer-events:none}.cutl.on{stroke:#d92626}
+.cpa{fill:#1d6fe0;fill-opacity:.35;stroke:#1d6fe0;stroke-width:var(--sw);pointer-events:none}.cpb{fill:#7a8699;fill-opacity:.35;stroke:#7a8699;stroke-width:var(--sw);pointer-events:none}.cpt{fill:#d92626;stroke:#fff;stroke-width:calc(var(--sw)*.6);pointer-events:none}
 .selbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
 .selbar span{font-weight:600;font-size:14px}.sb{display:flex;gap:6px;flex-wrap:wrap}
 .sb button{min-height:44px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:transparent;font-weight:600;font-size:14px}
@@ -115,12 +117,12 @@ pre.exp{white-space:pre;overflow:auto;max-height:40vh;font-size:12px;background:
   <div class="hsel" id="hbox" hidden><label for="hsel">Status per</label><select id="hsel" class="in"></select></div>
   <section class="sum" id="sum"></section>
   <section id="planV"><div class="lay" role="group" aria-label="Lag"><button data-l="v" aria-pressed="true">Søyler, vegger, fund.</button><button data-l="d" aria-pressed="false">Dekker</button></div>
-  <div class="selbar"><span id="selN"></span><div class="sb"><button id="bZone" class="ghost2"></button><button id="bClr" class="ghost2">Tøm</button><button id="bReg" class="p">Registrer</button></div></div>
+  <div class="selbar"><span id="selN"></span><div class="sb"><button id="bZone" class="ghost2"></button><button id="bClr" class="ghost2">Tøm</button><button id="bCut" class="ghost2" hidden>Støpeskjøt</button><button id="bReg" class="p">Registrer</button></div></div>
   <div class="lay" id="m3ctl" role="group" aria-label="3D-utvalg"><button data-m="kun">Én etasje</button><button data-m="under">Akkumulert</button><button data-m="d">Skjul dekker</button></div>
   <div class="planbox" id="p3box" hidden><canvas id="c3" style="width:100%;height:100%;display:block;touch-action:none"></canvas><div class="m3msg" id="m3msg" hidden></div><div class="zb"><button id="r3" style="font-size:13px">Hele</button><button id="t3" style="font-size:13px">Topp</button></div></div>
   <p class="hint" id="h3" hidden>Dra med én finger for å rotere, knip for å zoome og dra med to fingre for å flytte. Trykk på objekter for å velge dem, og trykk «Registrer». Standard er én etasje isolert. «Akkumulert» viser bygget opp til valgt etasje.</p>
   <div class="planbox" id="pbox"><svg id="svg" role="img" aria-label="Plantegning"></svg><div class="zb"><button id="zIn" aria-label="Zoom inn">+</button><button id="zOut" aria-label="Zoom ut">−</button><button id="zAll" aria-label="Vis hele" style="font-size:13px">Hele</button></div></div>
-  <p class="hint" id="phint">Trykk på søyler, vegger eller dekker for å velge dem, og trykk «Registrer». Hvert objekt lagres for seg, koblet til sitt kontrollområde og sin aktivitet i MPP, og summeres opp til aktiviteten. Mørk kant = registrert objekt, blå = valgt. Knip eller dra for å zoome. Orientert som AFs sonekart.</p></section>
+  <p class="hint" id="phint">Trykk på søyler, vegger eller dekker for å velge dem, og trykk «Registrer». Delvis støpt dekke: velg dekket i laget Dekker og trykk «Støpeskjøt». Hvert objekt lagres for seg, koblet til sitt kontrollområde og sin aktivitet i MPP, og summeres opp til aktiviteten. Mørk kant = registrert objekt, blå = valgt. Knip eller dra for å zoome. Orientert som AFs sonekart.</p></section>
   <div id="list"></div>
   <p class="note">Plandata fra MS Project, statusdato 2026-12-06 (kontrolldokumentet). Det du registrerer her overstyrer MPP-status når skriptet kjøres på nytt med kontrolldokumentet.</p>
 </main>
@@ -265,8 +267,12 @@ function mk(old,extra){const av=$('av').value.trim();ls.set('av',av);
 function save(clear){
   if(!edit)return;
   if(edit.kind==='a'){const uid=edit.uid;pending['reg/'+uid]=clear?null:mk(regA(uid),{uid:+uid})}
+  else if(edit.kind==='cut'){const id=edit.id,o=OBJ[id],c=edit.cut;
+    if(clear)pending['obj/'+okey(id)]=null;else{const rp=fs==='Pågår'?+$('pct').value:fs==='Ferdig'?100:0,pct=Math.round(c.share*100+(1-c.share)*rp);
+      const x=mk(regO0(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n});x.status=pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår';x.pct=pct;
+      x.cut={p1:c.p1,p2:c.p2,side:c.side,share:+c.share.toFixed(3),rest:{status:fs,pct:rp}};pending['obj/'+okey(id)]=x}}
   else for(const id of edit.ids){const o=OBJ[id];pending['obj/'+okey(id)]=clear?null:mk(regO(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n})}
-  const n=edit.kind==='o'?edit.ids.length:1;
+  const n=edit.kind==='o'?edit.ids.length:1;cutMode=null;
   ls.set('pending',pending);closeForm();if(edit===null&&!clear)sel.clear();render();toast(clear?'Registrering fjernet':n>1?`Lagret ${n} objekter`:'Lagret');flush();
 }
 let flushing=false;
@@ -292,10 +298,12 @@ function csvA(){
   return '﻿'+L.join('\r\n');
 }
 function csvO(){
-  const H=['GlobalId','Klasse','Navn','Plan','Kontrollområde','Aktivitet_UID','Aktivitet','Kontrollert status','Kontrollert %','Kontrolldato','Kontrollert av','Kommentar'];
+  const H=['GlobalId','Klasse','Navn','Plan','Kontrollområde','Aktivitet_UID','Aktivitet','Kontrollert status','Kontrollert %','Kontrolldato','Kontrollert av','Kommentar','Støpt andel %','Støpeskjøt linje','Støpt punkt','Rest status','Rest %'];
   const L=[H.join(';')];
   for(const id of Object.keys(OBJ)){const g=regO(id);if(!g)continue;const o=OBJ[id],r=BY[o.u];
-    L.push([id,KN[o.c]||'',o.n,o.st.replace('J0-',''),o.z,o.u,r?r.akt:'',g.status,g.pct,g.dato,g.av,g.kom].map(cq).join(';'))}
+    let cc=['','','','',''];if(g.cut&&g.cut.p1&&PL&&PL.ox!=null){const T=q=>[(q[0]+PL.ox).toFixed(3),(PL.oy-q[1]).toFixed(3)],sp=splitG(o.g,g.cut),cr=rings(sp.cast).flat(),cp=cr.length?[cr.reduce((a,q)=>a+q[0],0)/cr.length,cr.reduce((a,q)=>a+q[1],0)/cr.length]:g.cut.p1;
+      cc=[Math.round(g.cut.share*100),[...T(g.cut.p1),...T(g.cut.p2)].join(' '),T(cp).join(' '),g.cut.rest.status,g.cut.rest.pct]}
+    L.push([id,KN[o.c]||'',o.n,o.st.replace('J0-',''),o.z,o.u,r?r.akt:'',g.status,g.pct,g.dato,g.av,g.kom,...cc].map(cq).join(';'))}
   return '﻿'+L.join('\r\n');
 }
 function doExport(){
@@ -318,13 +326,31 @@ function showMine(){
   $('sheet2').classList.add('on');
 }
 
+// --- støpeskjøt på dekker
+let cutMode=null; // {id, pts:[[x,y],...], stage:'pts'|'side'}
+const rings=d=>d.split('M').filter(Boolean).map(r=>r.replace(/Z\s*$/,'').split('L').map(q=>q.trim().split(/\s+/).map(Number)));
+const ringsD=rs=>rs.filter(r=>r.length>=3).map(r=>'M'+r.map(q=>q[0].toFixed(2)+' '+q[1].toFixed(2)).join('L')+'Z').join('');
+const sideOf=(q,a,b)=>(b[0]-a[0])*(q[1]-a[1])-(b[1]-a[1])*(q[0]-a[0]);
+function clipRing(r,a,b,sg){const out=[];for(let i=0;i<r.length;i++){const P=r[i],Q=r[(i+1)%r.length],sp=sg*sideOf(P,a,b),sq=sg*sideOf(Q,a,b);if(sp>=0)out.push(P);if((sp>=0)!==(sq>=0)){const t=sp/(sp-sq);out.push([P[0]+t*(Q[0]-P[0]),P[1]+t*(Q[1]-P[1])])}}return out}
+const areaR=rs=>Math.abs(rs.filter(r=>r.length>=3).reduce((s2,r)=>{let a=0;for(let i=0;i<r.length;i++){const P=r[i],Q=r[(i+1)%r.length];a+=P[0]*Q[1]-Q[0]*P[1]}return s2+a/2},0));
+function splitG(d,c){const rs=rings(d),A=rs.map(r=>clipRing(r,c.p1,c.p2,c.side)),B=rs.map(r=>clipRing(r,c.p1,c.p2,-c.side));return{cast:ringsD(A),rest:ringsD(B),share:areaR(A)/Math.max(areaR(rs),1e-9)}}
+function cutTap(cx,cy){const m=$('svg').getScreenCTM();if(!m)return;const q=new DOMPoint(cx,cy).matrixTransform(m.inverse()),pt=[+q.x.toFixed(2),+q.y.toFixed(2)];
+  if(cutMode.stage==='pts'){cutMode.pts.push(pt);if(cutMode.pts.length===2){if(Math.hypot(cutMode.pts[0][0]-pt[0],cutMode.pts[0][1]-pt[1])<0.3){cutMode.pts.pop();toast('Punktene er for nær hverandre');return}cutMode.stage='side'}drawPlan();return}
+  const [a,b]=cutMode.pts,sd=sideOf(pt,a,b)>=0?1:-1,c={p1:a,p2:b,side:sd},o=OBJ[cutMode.id],sp=splitG(o.g,c);
+  if(sp.share<0.005||sp.share>0.995){toast('Streken må gå gjennom dekket');cutMode={id:cutMode.id,pts:[],stage:'pts'};drawPlan();return}
+  c.share=sp.share;openCutForm(cutMode.id,c)}
+function openCutForm(id,c){const o=OBJ[id];edit={kind:'cut',id,cut:c};
+  $('sT').textContent=`Dekke ${o.n} – justert støpeskjøt`;
+  $('sSub').textContent=`Støpt del: ${Math.round(c.share*100)} % av arealet. Velg status for delen som gjenstår. Kontrollområde ${o.z}.`;
+  $('bClear').textContent='Fjern registrering og støpeskjøt';$('hist').innerHTML=histHTML(regO0(id));
+  const g=regO0(id);fillForm(g&&g.cut?{...g,status:g.cut.rest.status,pct:g.cut.rest.pct}:{status:'Ikke startet',pct:0,kom:g?g.kom:''},0);$('bClear').style.display=g?'':'none'}
 // --- plan
 let vb=null,fitVB=null,sel=new Set(),lastU=null;
 const zoneLabel=r=>{if(r.type==='Sjakt')return r.omr.replace(/^Sjakt\s*/,'').replace(/\s*-\s*plan.*$/i,'');const m=r.omr.match(/^(J\d\.[\w.]+(?:\s*-\s*Del\s*\d)?)/);return m?m[1].replace(/\s+/g,''):r.akt.slice(0,18)};
 const inLayer=o=>layer==='d'?o.c==='D':o.c!=='D';
 function fit(){const P=PL&&PL.pages[cur];if(!P)return;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const o of P)for(const n of o.g.match(/-?[\d.]+ -?[\d.]+/g)||[]){const[x,y]=n.split(' ').map(Number);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
   const m=3;fitVB=[x0-m,y0-m,x1-x0+2*m,y1-y0+2*m];const b=$('pbox'),ar=b.clientWidth/Math.max(b.clientHeight,1);let[x,y,w,h]=fitVB;if(w/h<ar){const nw=h*ar;x-=(nw-w)/2;w=nw}else{const nh=w/ar;y-=(nh-h)/2;h=nh}vb=[x,y,w,h]}
-function applyVB(){const svg=$('svg');if(!vb)return;svg.setAttribute('viewBox',vb.join(' '));const k=vb[2]/Math.max($('pbox').clientWidth,1);svg.style.setProperty('--sw',(2.5*k)+'px');
+function applyVB(){const svg=$('svg');if(!vb)return;svg.setAttribute('viewBox',vb.join(' '));const k=vb[2]/Math.max($('pbox').clientWidth,1);svg.style.setProperty('--sw',(2.5*k)+'px');svg.querySelectorAll('.cpt').forEach(c=>c.setAttribute('r',(7*k).toFixed(3)));
   const showNames=vb[2]<30;svg.querySelectorAll('.lbl').forEach(t=>{const nm=t.classList.contains('on');t.style.display=nm&&!showNames?'none':'';t.setAttribute('font-size',((nm?10:13)*k).toFixed(3));t.setAttribute('stroke-width',(3*k).toFixed(3))})}
 let drawnKey='';
 function drawPlan(){
@@ -333,16 +359,29 @@ function drawPlan(){
   const P=PL.pages[cur]||[];
   if(drawnKey!==cur){fit();drawnKey=cur;sel.clear()}
   if(!P.length){svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="currentColor" font-size="15">Ingen objekter i modellen på dette planet</text>';svg.removeAttribute('viewBox');updBar();return}
-  let bg='',fg='',lab='';const zc={};
+  let bg='',fg='',lab='',cutL='';const zc={};
   for(const o of P){if(inLayer(o))continue;bg+=`<path class="${layer==='d'?'wall-bg':'bg'}" d="${o.g}"/>`}
   for(const o of P){if(!inLayer(o))continue;const e=effO(o),c=e.st?COL[e.st]||'var(--ikke)':'#e6ebfa',s=sel.has(o.id);
-    fg+=`<path class="obj${s?' s':''}${e.own?' own':''}" data-id="${esc(o.id)}" d="${o.g}" fill="${c}" fill-rule="evenodd"/>`;
+    const gc=layer==='d'&&!hd?regO(o.id):null;
+    if(gc&&gc.cut&&gc.cut.p1){const sp=splitG(o.g,gc.cut);
+      fg+=`<path class="obj${s?' s':''} own" data-id="${esc(o.id)}" d="${sp.cast}" fill="${COL['Ferdig']}" fill-rule="evenodd"/><path class="obj${s?' s':''} own" data-id="${esc(o.id)}" d="${sp.rest}" fill="${COL[gc.cut.rest.status]||'var(--ikke)'}" fill-rule="evenodd"/>`;
+      cutL+=`<line x1="${gc.cut.p1[0]}" y1="${gc.cut.p1[1]}" x2="${gc.cut.p2[0]}" y2="${gc.cut.p2[1]}" class="cutl"/>`}
+    else fg+=`<path class="obj${s?' s':''}${e.own?' own':''}" data-id="${esc(o.id)}" d="${o.g}" fill="${c}" fill-rule="evenodd"/>`;
     if(o.u){const z=zc[o.u]||(zc[o.u]={x:0,y:0,n:0});z.x+=o.p[0];z.y+=o.p[1];z.n++}
     if(o.c==='S'||layer==='d')lab+=`<text class="lbl on" x="${o.p[0]}" y="${o.p[1]}">${esc(o.n)}</text>`}
   for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;lab+=`<text class="lbl" x="${(z.x/z.n).toFixed(1)}" y="${(z.y/z.n).toFixed(1)}">${esc(zoneLabel(r))}</text>`}
-  svg.innerHTML=bg+fg+lab;applyVB();updBar();
+  if(cutMode){const o=OBJ[cutMode.id];if(o){const p=cutMode.pts;
+    if(cutMode.stage==='side'){const A=splitG(o.g,{p1:p[0],p2:p[1],side:1}),B=splitG(o.g,{p1:p[0],p2:p[1],side:-1});cutL+=`<path d="${A.cast}" class="cpa"/><path d="${B.cast}" class="cpb"/>`}
+    else cutL+=`<path d="${o.g}" class="cpa"/>`;
+    if(p.length===2)cutL+=`<line x1="${p[0][0]}" y1="${p[0][1]}" x2="${p[1][0]}" y2="${p[1][1]}" class="cutl on"/>`;
+    for(const q of p)cutL+=`<circle cx="${q[0]}" cy="${q[1]}" class="cpt"/>`}}
+  svg.innerHTML=bg+fg+cutL+lab;applyVB();updBar();
 }
-function updBar(){const n=sel.size;if(hd){$('selN').textContent=`Historisk front ${hd} – kun visning`;$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}if(RO){$('selN').textContent='Kun lesetilgang';$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}$('selN').textContent=n?`${n} valgt`:'Trykk på objekter for å velge dem';$('bReg').disabled=!n;$('bClr').disabled=!n;$('bZone').disabled=!lastU;
+function updBar(){const n=sel.size;
+  if(cutMode){$('selN').textContent=cutMode.stage==='pts'?`Støpeskjøt: trykk punkt ${cutMode.pts.length+1} av 2 (på hver side av dekket)`:'Trykk på delen av dekket som ER støpt';
+    $('bZone').hidden=true;$('bReg').hidden=true;$('bCut').hidden=true;$('bClr').textContent='Avbryt';$('bClr').disabled=false;return}
+  $('bZone').hidden=false;$('bReg').hidden=false;$('bClr').textContent='Tøm';
+  $('bCut').hidden=!(view==='plan'&&layer==='d'&&n===1&&!hd&&!RO);if(hd){$('selN').textContent=`Historisk front ${hd} – kun visning`;$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}if(RO){$('selN').textContent='Kun lesetilgang';$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}$('selN').textContent=n?`${n} valgt`:'Trykk på objekter for å velge dem';$('bReg').disabled=!n;$('bClr').disabled=!n;$('bZone').disabled=!lastU;
   $('bZone').textContent=lastU&&BY[lastU]?`Velg hele ${zoneLabel(BY[lastU])}`:'Velg hele sonen'}
 function pick(cx,cy){
   const svg=$('svg'),els=document.elementsFromPoint(cx,cy).filter(x=>x.classList&&x.classList.contains('obj'));if(!els.length)return null;
@@ -363,7 +402,8 @@ function pick(cx,cy){
       const f=d0/d1,mx=(a0[0]+b0[0])/2,my=(a0[1]+b0[1])/2,nx=(a[0]+b[0])/2,ny=(a[1]+b[1])/2;
       const w=Math.min(Math.max(start.vb[2]*f,4),fitVB[2]*3),kk=w/start.vb[2];const px=start.vb[0]+(mx-r.left)*k,py=start.vb[1]+(my-r.top)*k;vb=[px-(px-start.vb[0])*kk-(nx-mx)*k*kk,py-(py-start.vb[1])*kk-(ny-my)*k*kk,w,start.vb[3]*kk];applyVB()}});
   const end=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
-    if(!moved&&e.type==='pointerup'&&pts.size===0){const id=pick(e.clientX,e.clientY);if(id){if(sel.has(id))sel.delete(id);else sel.add(id);lastU=OBJ[id].u||lastU;
+    if(!moved&&e.type==='pointerup'&&pts.size===0&&cutMode){cutTap(e.clientX,e.clientY)}
+    else if(!moved&&e.type==='pointerup'&&pts.size===0){const id=pick(e.clientX,e.clientY);if(id){if(sel.has(id))sel.delete(id);else sel.add(id);lastU=OBJ[id].u||lastU;
       const el=[...$('svg').querySelectorAll('.obj')].find(x=>x.dataset.id===id);if(el)el.classList.toggle('s',sel.has(id));updBar()}}
     start=pts.size&&vb?{vb:[...vb],pts:new Map(pts)}:null};
   box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);box.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')end(e)});
@@ -374,10 +414,11 @@ function pick(cx,cy){
   const ro=new ResizeObserver(()=>{if(PL&&view==='plan'&&!vb){fit();applyVB()}});ro.observe(box);
 }
 $('bReg').onclick=()=>openObjForm([...sel]);
-$('bClr').onclick=()=>{sel.clear();redrawSel()};
+$('bClr').onclick=()=>{if(cutMode){cutMode=null;drawPlan();return}sel.clear();redrawSel()};
+$('bCut').onclick=()=>{const id=[...sel][0];if(!id||!OBJ[id]||OBJ[id].c!=='D')return;cutMode={id,pts:[],stage:'pts'};drawPlan()};
 $('bZone').onclick=()=>{if(!lastU||!PL)return;if(view==='3d'){for(const o of Object.values(OBJ))if(o.u===lastU&&vis3(o))sel.add(o.id)}else for(const o of PL.pages[cur]||[])if(o.u===lastU&&inLayer(o))sel.add(o.id);redrawSel()};
 function redrawSel(){if(view==='3d'){update3D();updBar()}else drawPlan()}
-document.querySelector('.lay:not(#m3ctl)').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;layer=b.dataset.l;sel.clear();lastU=null;document.querySelectorAll('.lay:not(#m3ctl) button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawPlan()};
+document.querySelector('.lay:not(#m3ctl)').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;layer=b.dataset.l;sel.clear();cutMode=null;lastU=null;document.querySelectorAll('.lay:not(#m3ctl) button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawPlan()};
 document.querySelector('.vt').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;view=b.dataset.v;ls.set('view',view);document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};
 document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===view));
 fetch('plan.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
@@ -478,9 +519,9 @@ $('s2B').addEventListener('click',e=>{const b=e.target.closest('[data-u],[data-o
 $('seg').onclick=e=>{const b=e.target.closest('[data-s]');if(b)setSeg(b.dataset.s)};
 $('pct').oninput=e=>setPct(e.target.value);
 document.querySelector('.quick').onclick=e=>{const b=e.target.closest('[data-p]');if(b)setPct(b.dataset.p)};
-$('bSave').onclick=()=>{const o=edit&&edit.kind==='o';save(false);if(o){sel.clear();redrawSel()}};
-$('bClear').onclick=()=>{const o=edit&&edit.kind==='o';save(true);if(o){sel.clear();redrawSel()}};
-$('bCancel').onclick=closeForm;
+$('bSave').onclick=()=>{const o=edit&&(edit.kind==='o'||edit.kind==='cut');save(false);if(o){sel.clear();redrawSel()}};
+$('bClear').onclick=()=>{const o=edit&&(edit.kind==='o'||edit.kind==='cut');save(true);if(o){sel.clear();redrawSel()}};
+$('bCancel').onclick=()=>{if(edit&&edit.kind==='cut'){cutMode=null;closeForm();drawPlan()}else closeForm()};
 $('b2Close').onclick=()=>$('sheet2').classList.remove('on');
 $('bExp').onclick=doExport;$('bMine').onclick=showMine;
 for(const s of ['sheet','sheet2'])$(s).addEventListener('click',e=>{if(e.target.id===s){$(s).classList.remove('on');if(s==='sheet')edit=null}});
