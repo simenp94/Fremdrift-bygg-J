@@ -49,26 +49,44 @@ SD = next(iter(info.values()))[1]['Statusdato']; SRC = next(iter(info.values()))
 storeys = sorted(f.by_type('IfcBuildingStorey'), key=lambda s: s.Elevation or 0)
 from shapely.geometry import LineString
 def split_cut(g, ps):
-    """Deler et dekke langs støpeskjøten (knekt linje). Gir (del1, del2, linje) eller None."""
+    """Deler et dekke langs støpeskjøtene. Gir ([(del-geometri, status), ...], [skjøtlinjer]) eller None."""
     from shapely.ops import split
     from shapely.geometry import Point, box
     try:
-        v = list(map(float, ps['Støpeskjøt_linje'].split())); P = [np.array(v[i:i + 2]) for i in range(0, len(v) - 1, 2)]
-        px, py = map(float, ps['Del1_punkt'].split())
+        J = []
+        for t in ps['Støpeskjøter'].split('|'):
+            v = list(map(float, t.split())); J.append([np.array(v[i:i + 2]) for i in range(0, len(v) - 1, 2)])
+        n = int(ps.get('Antall_deler') or 0)
     except Exception:
         return None
-    if len(P) < 2: return None
-    x0, y0, x1, y1 = g.bounds; H = max(x1 - x0, y1 - y0) * 4 + 10; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    if not J or n < 2: return None
+    x0, y0, x1, y1 = g.bounds; H = max(x1 - x0, y1 - y0) * 4 + 10; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; B = box(cx - H, cy - H, cx + H, cy + H)
     def ext(a, b):
         d = a - b; L = np.linalg.norm(d)
         return a + d / L * 3 * H if L > 1e-9 else a
-    line = LineString([ext(P[0], P[1])] + P + [ext(P[-1], P[-2])])
-    parts = list(split(box(cx - H, cy - H, cx + H, cy + H), line).geoms)
-    if len(parts) < 2: return None
-    pt = Point(px, py)
-    R1 = min(parts, key=lambda r: r.distance(pt))
-    R2 = unary_union([r for r in parts if r is not R1])
-    return g.intersection(R1), g.intersection(R2), LineString(P)
+    halves = []
+    for P in J:
+        hs = list(split(B, LineString([ext(P[0], P[1])] + P + [ext(P[-1], P[-2])])).geoms) if len(P) >= 2 else []
+        halves.append(hs)
+    out = []
+    for k in range(1, n + 1):
+        try:
+            px, py = map(float, ps[f'Del{k}_punkt'].split()); pt = Point(px, py)
+            js = [int(x) - 1 for x in (ps.get(f'Del{k}_skjøter') or '').split()]
+        except Exception:
+            continue
+        geom = g
+        for j in js:
+            if j < len(halves) and len(halves[j]) >= 2:
+                hj = min(halves[j], key=lambda r: r.distance(pt))
+                geom = geom.intersection(hj)
+        out.append((geom, ps.get(f'Del{k}_status') or 'Ikke startet', js))
+    lines = []
+    for j, P in enumerate(J):
+        if len(P) < 2: continue
+        own = [pg for pg, _, js in out if j in js]   # skjøten vises bare i delene den faktisk deler
+        lines.append(LineString(P).intersection(unary_union(own).buffer(0.01)) if own else LineString(P))
+    return [(pg, st) for pg, st, _ in out], lines
 def draw_geom(ax, g, fc, ec, lw, z, alpha=1):
     geoms = getattr(g, 'geoms', [g])
     for p in geoms:
@@ -116,13 +134,13 @@ with PdfPages(sys.argv[2]) as pdf:
             z = 1 if cls=='IfcSlab' else 2 if cls in ('IfcFooting','IfcBeam') else 3
             alpha = 0.55 if cls=='IfcSlab' else 1
             cut = split_cut(g, ps)
-            if cut:   # dekke delt med støpeskjøt: hver del med egen status, skjøt stiplet
-                p1, p2, ln0 = cut
-                draw_geom(ax, p1, COLORS.get(ps.get('Del1_status') or '', COLORS['Ferdig']), '#888', 0.15, z, alpha)
-                draw_geom(ax, p2, COLORS.get(ps.get('Del2_status') or '', COLORS['Ikke startet']), '#888', 0.15, z, alpha)
-                seg = g.intersection(ln0)
-                for ln in getattr(seg, 'geoms', [seg]):
-                    if ln.geom_type == 'LineString': ax.plot(*ln.xy, color='#0b4a8b', lw=1.2, ls='--', zorder=z + 0.5)
+            if cut:   # dekke delt med støpeskjøter: hver del med egen status, skjøtene stiplet
+                parts, lines = cut
+                for pg, pst in parts: draw_geom(ax, pg, COLORS.get(pst, COLORS['Ikke startet']), '#888', 0.15, z, alpha)
+                for ln0 in lines:
+                    seg = g.intersection(ln0)
+                    for ln in getattr(seg, 'geoms', [seg]):
+                        if ln.geom_type == 'LineString': ax.plot(*ln.xy, color='#0b4a8b', lw=1.2, ls='--', zorder=z + 0.5)
             else:
                 draw_geom(ax, g, COLORS[ps['Status']], '#333' if cls!='IfcSlab' else '#888', 0.15 if cls=='IfcSlab' else 0.3, z, alpha)
             key = ps.get('Overordnet') or ''

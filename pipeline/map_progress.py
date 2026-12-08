@@ -187,11 +187,13 @@ if KONTROLL:
     print('overstyringer fra kontrolldokument:', len(OVR))
 
 # ---- object registrations from the mobile app (per GlobalId); object keeps its activity tags, gets own status
-OBJR = {}
+OBJR = {}; DELER = {}
 if OBJEKTER:
     with open(OBJEKTER, encoding='utf-8-sig', newline='') as fh:
         for r in csv.DictReader(fh, delimiter=';'):
-            if r.get('GlobalId') and r.get('Kontrollert status'): OBJR[r['GlobalId']] = r
+            if not (r.get('GlobalId') and r.get('Kontrollert status')): continue
+            if r.get('Del'): DELER.setdefault(r['GlobalId'], []).append(r)   # del av dekke delt med støpeskjøter
+            else: OBJR[r['GlobalId']] = r
     print('objektregistreringer:', len(OBJR))
 
 def status_of(t):
@@ -317,14 +319,14 @@ for e in f.by_type('IfcElement'):
         vals.update({'Aktivitet_status': stt, 'Aktivitet_prosent': float(t['pct']) if t else 0.0, 'Status': stt_o, 'Fullført_prosent': p,
                      'Statuskilde': 'Objektregistrering', 'Objekt_kontroll_dato': o.get('Kontrolldato') or '',
                      'Objekt_kontrollert_av': o.get('Kontrollert av') or '', 'Objekt_kommentar': o.get('Kommentar') or ''})
-        if o.get('Støpeskjøt linje'):   # dekke delt med støpeskjøt (knekt linje) i to deler, i plan-koordinater (som PDF-planene)
-            if o.get('Del 1 status'):
-                vals.update({'Støpeskjøt_linje': o['Støpeskjøt linje'], 'Del1_punkt': o.get('Del 1 punkt') or '', 'Del1_andel': float(o.get('Del 1 andel %') or 0),
-                             'Del1_status': o.get('Del 1 status') or '', 'Del1_prosent': float(o.get('Del 1 %') or 0),
-                             'Del2_punkt': o.get('Del 2 punkt') or '', 'Del2_status': o.get('Del 2 status') or '', 'Del2_prosent': float(o.get('Del 2 %') or 0)})
-            else:   # eldre eksport: rett linje, støpt del + rest
-                vals.update({'Støpeskjøt_linje': o['Støpeskjøt linje'], 'Del1_punkt': o.get('Støpt punkt') or '', 'Del1_andel': float(o.get('Støpt andel %') or 0),
-                             'Del1_status': 'Ferdig', 'Del1_prosent': 100.0, 'Del2_punkt': '', 'Del2_status': o.get('Rest status') or '', 'Del2_prosent': float(o.get('Rest %') or 0)})
+        if o.get('Støpeskjøter'):   # dekke delt med støpeskjøter (knekte linjer, plan-koordinater som PDF-planene); én egenskapsgruppe per del
+            dl = sorted(DELER.get(e.GlobalId, []), key=lambda r: int(r['Del']))
+            vals.update({'Støpeskjøter': o['Støpeskjøter'], 'Antall_deler': len(dl)})
+            for r in dl:
+                n = r['Del']
+                vals.update({f'Del{n}_status': r.get('Kontrollert status') or '', f'Del{n}_prosent': float(r.get('Kontrollert %') or 0),
+                             f'Del{n}_andel': float(r.get('Del andel %') or 0), f'Del{n}_punkt': r.get('Del punkt') or '',
+                             f'Del{n}_skjøter': r.get('Del skjøter') or '', f'Del{n}_kontrolldato': r.get('Kontrolldato') or ''})
         stt = stt_o
     pset = ifcopenshell.api.run('pset.add_pset', f, product=e, name='Fremdrift_MSProject')
     ifcopenshell.api.run('pset.edit_pset', f, pset=pset, properties=vals)
