@@ -459,10 +459,11 @@ function pick(cx,cy){
 $('bReg').onclick=()=>{if(cutMode){cutDone();return}openObjForm([...sel])};
 $('bClr').onclick=()=>{if(cutMode){cutMode=null;drawPlan();return}sel.clear();redrawSel()};
 $('bCut').onclick=()=>{const id=[...sel][0];if(!id||!OBJ[id]||OBJ[id].c!=='D'||OBJ[id].parent)return;cutMode={id,pts:[],stage:'pts'};lastTap=null;drawPlan()};
-$('bZone').onclick=()=>{if(cutMode){cutMode.pts.pop();drawPlan();return}if(!lastU||!PL)return;if(view==='3d'){for(const o of Object.values(OBJ))if(o.u===lastU&&vis3(o))sel.add(o.id)}else for(const o of PL.pages[cur]||[])if(o.u===lastU&&inLayer(o))for(const i of expandCut([o.id]))sel.add(i);redrawSel()};
+$('bZone').onclick=()=>{if(cutMode){cutMode.pts.pop();drawPlan();return}if(!lastU||!PL)return;if(view==='3d'){for(const o of Object.values(OBJ))if(!o.parent&&o.u===lastU&&vis3(o))for(const i of expandCut([o.id]))sel.add(i)}else for(const o of PL.pages[cur]||[])if(o.u===lastU&&inLayer(o))for(const i of expandCut([o.id]))sel.add(i);redrawSel()};
 function redrawSel(){if(view==='3d'){update3D();updBar()}else drawPlan()}
 document.querySelector('.lay:not(#m3ctl)').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;layer=b.dataset.l;sel.clear();cutMode=null;lastU=null;document.querySelectorAll('.lay:not(#m3ctl) button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawPlan()};
-document.querySelector('.vt').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;view=b.dataset.v;ls.set('view',view);document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};
+document.querySelector('.vt').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;view=b.dataset.v;ls.set('view',view);if(view==='plan'&&sel.size){const ob=[...sel].map(i=>OBJ[i]).filter(Boolean),nd=ob.filter(o=>o.c==='D').length,want=nd===ob.length?'d':nd===0?'v':null;
+    if(want&&want!==layer){layer=want;document.querySelectorAll('.lay:not(#m3ctl) button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.l===layer))}}document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};
 document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===view));
 fetch('plan.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
   if(!j||typeof j.pages!=='object')throw 0;PL=j;
@@ -492,10 +493,10 @@ async function init3D(){
     T3.pos=pos;T3.idx=new Uint32Array(buf,meta.nv*12,meta.ni);T3.objs=meta.objs.map(o=>({...o,id:String(o.id)}));
     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
     T3.col=new Float32Array(meta.nv*3);geo.setAttribute('color',new THREE.BufferAttribute(T3.col,3));
-    const mat=new THREE.MeshPhongMaterial({vertexColors:true,flatShading:true,shininess:0,side:THREE.DoubleSide});
+    const mat=new THREE.MeshPhongMaterial({vertexColors:true,flatShading:true,shininess:0,specular:0x000000,side:THREE.DoubleSide});
     const mesh=new THREE.Mesh(geo,mat);
     const scene=new THREE.Scene();scene.add(mesh);
-    scene.add(new THREE.HemisphereLight(0xffffff,0x8a8a80,0.75));const dl=new THREE.DirectionalLight(0xffffff,0.55);dl.position.set(0.6,1,0.35);scene.add(dl);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x9a9a92,0.62));const dl=new THREE.DirectionalLight(0xffffff,0.38);dl.position.set(0,1,0);scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.18);dl2.position.set(0.6,0,0.4);scene.add(dl2);
     const cv=$('c3'),renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
     const cam=new THREE.PerspectiveCamera(40,1,0.5,2000);
     Object.assign(T3,{geo,mesh,scene,renderer,cam,tgt:new THREE.Vector3(),th:-0.7,ph:0.95,dist:120,key:''});
@@ -508,19 +509,41 @@ async function init3D(){
 function draw3(){if(!T3||!T3.renderer)return;cancelAnimationFrame(T3.raf);T3.raf=requestAnimationFrame(()=>{const{cam,tgt,th,ph,dist}=T3;
   cam.position.set(tgt.x+dist*Math.sin(ph)*Math.sin(th),tgt.y+dist*Math.cos(ph),tgt.z+dist*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt);T3.renderer.render(T3.scene,cam)})}
 function fit3(){const b=new THREE.Box3(),v=new THREE.Vector3(),P=T3.pos;for(const k of T3.keep||[]){const o=T3.objs[k];for(let i=o.v0;i<o.v0+o.nv;i++)b.expandByPoint(v.set(P[3*i],P[3*i+1],P[3*i+2]))}if(b.isEmpty())return;const c=new THREE.Vector3();b.getCenter(c);T3.tgt.copy(c);T3.dist=b.getSize(new THREE.Vector3()).length()*0.95+10}
+// plan-koordinater fra 3D: X = x + a, Y = z + b (kalibreres mot plantegningens fotavtrykk)
+function cal3(){if(T3.cal)return T3.cal;const A=[],B=[],P=T3.pos;
+  for(const o of T3.objs){const ob=OBJ[o.id];if(!ob||!ob.g||ob.parent)continue;let x0=1e9,y0=1e9;for(const n of ob.g.match(/-?[\d.]+ -?[\d.]+/g)||[]){const[x,y]=n.split(' ').map(Number);x0=Math.min(x0,x);y0=Math.min(y0,y)}
+    let mx=1e9,mz=1e9;for(let v=o.v0;v<o.v0+o.nv;v++){mx=Math.min(mx,P[3*v]);mz=Math.min(mz,P[3*v+2])}A.push(x0-mx);B.push(y0-mz);if(A.length>=300)break}
+  const med=L=>L.sort((u,v)=>u-v)[L.length>>1]||0;return T3.cal={a:med(A),b:med(B)}}
+const segX=(p,q,r,t)=>{const d=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);const d1=d(r,t,p),d2=d(r,t,q),d3=d(p,q,r),d4=d(p,q,t);return((d1>0)!==(d2>0))&&((d3>0)!==(d4>0))};
+// delte dekker i 3D: trekantene deles langs skjøten til ~12 cm, hver bit får delens farge
+function splitMesh3(ids){const{a,b}=cal3(),P=T3.pos,out=[],part=[];
+  for(const id of ids){const k=T3.objs.findIndex(o=>o.id===id);if(k<0)continue;const o=T3.objs[k],q0=OBJ[PID(id,0)];if(!q0)continue;
+    const R=q0.clip,L=R.slice(0,q0.cpts.length+2),pl=v=>[v[0]+a,v[2]+b],side=v=>pip(R,v[0]+a,v[2]+b)?0:1;
+    const cross=(A,B,C)=>{const t=[pl(A),pl(B),pl(C)];for(let i=0;i+1<L.length;i++)for(let j=0;j<3;j++)if(segX(t[j],t[(j+1)%3],L[i],L[i+1]))return true;return false};
+    const rec=(A,B,C,dep)=>{const sA=side(A),sB=side(B),sC=side(C);
+      const e=[[A,B,C],[B,C,A],[C,A,B]].map(([u,v,w])=>[Math.hypot(u[0]-v[0],u[1]-v[1],u[2]-v[2]),u,v,w]).sort((x,y)=>y[0]-x[0])[0];
+      if((sA===sB&&sB===sC&&!cross(A,B,C))||dep>18||e[0]<0.12){const c=[(A[0]+B[0]+C[0])/3,(A[1]+B[1]+C[1])/3,(A[2]+B[2]+C[2])/3];out.push(...A,...B,...C);part.push(PID(id,sA===sB&&sB===sC?sA:side(c)));return}
+      const[,u,v,w]=e,m=[(u[0]+v[0])/2,(u[1]+v[1])/2,(u[2]+v[2])/2];rec(u,m,w,dep+1);rec(m,v,w,dep+1)};
+    const I=T3.idx,V=i=>[P[3*i],P[3*i+1],P[3*i+2]];for(let t=o.i0;t<o.i0+o.ni;t+=3)rec(V(I[t]),V(I[t+1]),V(I[t+2]),0)}
+  return{pos:new Float32Array(out),part}}
 function update3D(refit){
-  if(!T3||!T3.ok)return;
+  if(!T3||!T3.ok)return;syncParts();
+  const cuts=T3.keep0?T3.keep0.map(k=>T3.objs[k].id).filter(isCut):[],ck=cuts.map(i=>i+OBJ[PID(i,0)].ck).join('|');
   const key=[cur,m3mode,hideD].join('|');
-  if(key!==T3.key){T3.key=key;let n=0;const keep=[];
-    for(let k=0;k<T3.objs.length;k++){const o=T3.objs[k];if(vis3(OBJ[o.id])){keep.push(k);n+=o.ni}}
+  if(key!==T3.key){T3.key=key;T3.keep0=[];for(let k=0;k<T3.objs.length;k++)if(vis3(OBJ[T3.objs[k].id]))T3.keep0.push(k);refit=true;T3.ck=null;return update3D(true)}
+  if(ck!==T3.ck){T3.ck=ck;const cs=new Set(cuts),keep=T3.keep0.filter(k=>!cs.has(T3.objs[k].id));let n=0;for(const k of keep)n+=T3.objs[k].ni;
     const ix=new Uint32Array(n),tri=new Int32Array(n/3);let p=0;
     for(const k of keep){const o=T3.objs[k];ix.set(T3.idx.subarray(o.i0,o.i0+o.ni),p);tri.fill(k,p/3,(p+o.ni)/3);p+=o.ni}
-    T3.geo.setIndex(new THREE.BufferAttribute(ix,1));T3.tri=tri;T3.keep=keep;T3.geo.computeBoundingBox();T3.geo.computeBoundingSphere();refit=true}
-  const c=new THREE.Color();
-  for(const o of T3.objs){const ob=OBJ[o.id];let h=0xe6ebfa;if(ob){const e=effO(ob);if(e.st)h=HEX[e.st]??0xb3b8bf}if(sel.has(o.id))h=0x1d6fe0;c.setHex(h);
-    if(ob&&regO(o.id)&&!sel.has(o.id))c.multiplyScalar(0.82);
+    T3.geo.setIndex(new THREE.BufferAttribute(ix,1));T3.tri=tri;T3.keep=T3.keep0;T3.geo.computeBoundingBox();T3.geo.computeBoundingSphere();
+    if(T3.smesh){T3.scene.remove(T3.smesh);T3.smesh.geometry.dispose();T3.smesh=null}
+    if(cuts.length){const sm=splitMesh3(cuts),g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(sm.pos,3));T3.scol=new Float32Array(sm.pos.length);g.setAttribute('color',new THREE.BufferAttribute(T3.scol,3));
+      g.computeBoundingSphere();T3.smesh=new THREE.Mesh(g,T3.mesh.material);T3.spart=sm.part;T3.scene.add(T3.smesh)}}
+  const c=new THREE.Color(),colOf=id=>{const ob=OBJ[id];let h=0xe6ebfa;if(ob){const e=effO(ob);if(e.st)h=HEX[e.st]??0xb3b8bf}const s=sel.has(id)||(ob&&!ob.parent&&isCut(id)&&(sel.has(PID(id,0))||sel.has(PID(id,1))));if(s)h=0x1d6fe0;c.setHex(h);return c};
+  for(const o of T3.objs){colOf(o.id);
     for(let v=o.v0;v<o.v0+o.nv;v++){T3.col[3*v]=c.r;T3.col[3*v+1]=c.g;T3.col[3*v+2]=c.b}}
-  T3.geo.attributes.color.needsUpdate=true;if(refit)fit3();draw3();
+  T3.geo.attributes.color.needsUpdate=true;
+  if(T3.smesh){const cc={};for(let t=0;t<T3.spart.length;t++){const id=T3.spart[t],x=cc[id]||(cc[id]=colOf(id).clone());for(let j=0;j<3;j++){T3.scol[9*t+3*j]=x.r;T3.scol[9*t+3*j+1]=x.g;T3.scol[9*t+3*j+2]=x.b}}T3.smesh.geometry.attributes.color.needsUpdate=true}
+  if(refit)fit3();draw3();
 }
 function controls3(){
   const cv=$('c3'),pts=new Map();let st=null,moved=false,t0=0;
@@ -543,8 +566,9 @@ function pan3(st,dx,dy,keepDist){const h=$('p3box').clientHeight||1,k=2*T3.dist*
   T3.tgt.copy(st.tgt).addScaledVector(right,-dx*k).addScaledVector(fwd,-dy*k);if(!keepDist)T3.dist=st.dist;draw3()}
 function pick3(cx,cy){const r=$('c3').getBoundingClientRect(),ray=new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((cx-r.left)/r.width*2-1,-((cy-r.top)/r.height)*2+1),T3.cam);
-  const h=ray.intersectObject(T3.mesh,false)[0];if(!h||h.faceIndex==null)return;const o=T3.objs[T3.tri[h.faceIndex]];if(!o||!OBJ[o.id])return;
-  if(sel.has(o.id))sel.delete(o.id);else sel.add(o.id);lastU=OBJ[o.id].u||lastU;update3D();updBar()}
+  const h=ray.intersectObjects(T3.smesh?[T3.mesh,T3.smesh]:[T3.mesh],false)[0];if(!h||h.faceIndex==null)return;
+  const id=h.object===T3.smesh?T3.spart[h.faceIndex]:(T3.objs[T3.tri[h.faceIndex]]||{}).id;if(!id||!OBJ[id])return;
+  if(sel.has(id))sel.delete(id);else sel.add(id);lastU=OBJ[id].u||lastU;update3D();updBar()}
 
 $('m3ctl').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;if(m==='d')hideD=!hideD;else{m3mode=m;ls.set('m3b',m)}m3btns();update3D()};
 function m3btns(){$('m3ctl').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.m==='d'?hideD:x.dataset.m===m3mode)))}m3btns();
