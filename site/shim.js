@@ -4,7 +4,8 @@
   const LS='fremdriftJ.kode';
   let code=null;try{code=localStorage.getItem(LS)}catch(e){}
   const rpc=async(fn,args)=>{
-    const r=await fetch(C.supabaseUrl.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:{'Content-Type':'application/json',apikey:C.supabaseAnonKey,Authorization:'Bearer '+C.supabaseAnonKey},body:JSON.stringify(args)});
+    const base=String(C.supabaseUrl||'').trim().replace(/\/+$/,'').replace(/\/rest\/v1$/,''),key=String(C.supabaseAnonKey||'').trim(),h={'Content-Type':'application/json',apikey:key};if(/^eyJ/.test(key))h.Authorization='Bearer '+key;
+    const r=await fetch(base+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args)});
     if(!r.ok){const t=await r.text().catch(()=>'');const e=new Error(t);e.code=/feil kode/i.test(t)?'bad_code':'unavailable';throw e}
     const t=await r.text();return t?JSON.parse(t):null};
   // --- kode-dialog

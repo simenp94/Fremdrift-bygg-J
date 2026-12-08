@@ -3,14 +3,12 @@
 Mobilapp for å registrere faktisk fremdrift på plasstøpte betongarbeider (søyler, vegger og dekker) i plantegning, 3D eller liste.
 Data lagres i Supabase. Alle med lenken og prosjektkoden kan registrere.
 
-- `site/`: nettsiden som publiseres (Netlify). `config.js` lages ved publisering og ligger ikke i repoet.
+- `site/`: nettsiden som publiseres (Netlify). `site/config.js` har Supabase-adressen og den offentlige nøkkelen.
 - `supabase/oppsett.sql`: databasen (kjøres én gang i Supabase SQL Editor).
-- `scripts/lag_config.js`: lager `site/config.js` fra miljøvariablene i Netlify.
 - `pipeline/`: skript for MPP → IFC-tagging, PDF-planer, kontrolldokument og nye plan/3D-filer til appen (se pipeline/README.md).
 
 ## Publisering
-Netlify er koblet til dette repoet. Hver push til `main` publiseres automatisk.
-I Netlify må disse miljøvariablene være satt: `SUPABASE_URL`, `SUPABASE_ANON_KEY`.
+Netlify-siden 2212-raabygg-j er koblet til dette repoet. Hver push til `main` publiseres automatisk. Ingen byggekommando eller miljøvariabler trengs.
 
 ## Lokal test
-Lag `site/config.js` for hånd (se `scripts/lag_config.js` for formatet) og åpne `site/` med en enkel webserver.
+Åpne `site/` med en enkel webserver, f.eks. `python3 -m http.server -d site`.

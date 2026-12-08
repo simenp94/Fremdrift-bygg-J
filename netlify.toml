@@ -1,6 +1,5 @@
 [build]
   publish = "site"
-  command = "node scripts/lag_config.js"
 
 [[headers]]
   for = "/*.json"
