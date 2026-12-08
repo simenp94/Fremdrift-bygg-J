@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="no"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b4a8b">
+<title>Fremdrift Bygg J</title>
+<meta name="claude:search" content="Mobilapp for å registrere faktisk fremdrift på plasstøpte betongarbeider ute på byggeplassen. Velg etasje, trykk på søyler, vegger og dekker i plantegningen eller 3D-modellen eller velg aktiviteter i en liste, og sett status, prosent, dato og kommentar. Registreringene lagres i en felles database og kan eksporteres som CSV til kontrolldokumentet. Ligner en enkel sjekkliste eller felt-app for fremdriftsoppfølging.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical field tool, calm, legible in sunlight with gloves on
+   IDEA: the foreman's clipboard checklist, one row per pour, stamped with a status colour
+   PICTURE: the storey's activity list itself, each row edged with its status colour; a stacked status bar on top
+   COLOUR and TYPE: white ground, deep blue header and ink (client's white/blue), status colours from the PDF plans; Barlow Condensed titles, Barlow body
+   LAYOUT: sticky top with storey chips and filters, list below, bottom sheet form for registering */
+:root{color-scheme:light dark;--bg:light-dark(#f2f6fb,#0d1726);--card:light-dark(#ffffff,#15233a);--ink:light-dark(#0f2540,#eaf1fa);--mut:light-dark(#4f6078,#9fb1c9);--line:light-dark(#d3deeb,#2a3c58);--top:#0b4a8b;--acc:#ffffff;
+--ferdig:#33a854;--pagar:#ffcc1a;--pforsinket:#f2801a;--forsinket:#d92626;--ikke:#b3b8bf}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+header{position:sticky;top:0;z-index:5;background:var(--top);color:#f4f3ee;padding:calc(10px + env(safe-area-inset-top)) max(4vw,14px) 10px}
+.hrow{display:flex;align-items:center;gap:10px;justify-content:space-between}
+h1{font:700 26px/1.05 "Barlow Condensed",sans-serif;margin:0}
+h1 small{font:500 14px Barlow,sans-serif;color:#d3e3f5;margin-left:6px}
+.sync{font-size:13px;color:#d3e3f5;margin-top:2px}
+.sync.warn{color:#ffd76a}
+.scroll{overflow-x:auto;display:flex;gap:6px;padding:10px 0 4px;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:44px;min-width:52px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.14);color:#f4f3ee;font:700 18px "Barlow Condensed",sans-serif}
+.chip[aria-pressed=true]{background:#fff;color:#0b4a8b;border-color:#fff}
+.filt{display:flex;gap:6px;margin-top:6px}
+.filt button{flex:1;min-height:40px;border-radius:8px;border:0;background:rgba(255,255,255,.14);color:#e6effa;font-size:15px}
+.filt button[aria-pressed=true]{background:#fff;color:#0b4a8b;font-weight:600}
+.search{width:100%;margin-top:8px;min-height:44px;border-radius:8px;border:0;padding:0 12px;background:#fff;color:#0f2540;font-size:16px}
+main{padding:12px max(4vw,14px);max-width:820px;margin:0 auto}
+.sum{background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:14px;border:1px solid var(--line)}
+.sum h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line)}
+.bar i{display:block;height:100%}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.leg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.grp{font:700 17px/1.2 "Barlow Condensed",sans-serif;color:var(--mut);margin:18px 2px 6px}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-left:8px solid var(--c);border-radius:10px;padding:10px 12px;margin-bottom:6px;min-height:56px}
+.row .a{font-weight:600}
+.row .m{grid-column:1;font-size:13px;color:var(--mut)}
+.row .s{grid-row:1/span 2;grid-column:2;align-self:center;text-align:right;font-size:14px;font-weight:600;white-space:nowrap}
+.row .s small{display:block;font-weight:400;color:var(--mut);font-size:12px}
+.tag{display:inline-block;font-size:12px;border-radius:4px;padding:0 5px;background:var(--line);color:var(--ink);margin-left:4px;font-weight:500}
+.tag.ok{background:var(--ferdig);color:#fff}
+.vt{display:flex;gap:6px;margin-top:8px}.vt button{flex:1;min-height:40px;border-radius:8px;border:0;background:rgba(255,255,255,.14);color:#e6effa;font-size:15px}.vt button[aria-pressed=true]{background:#fff;color:#0b4a8b;font-weight:600}
+.planbox{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;height:min(64vh,620px);touch-action:none}
+.planbox svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
+.zb{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.zb button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px;font-weight:600}
+.lay{display:flex;gap:6px;margin-bottom:8px}.lay button{flex:1;min-height:44px;border-radius:10px;border:2px solid var(--line);background:var(--card);font-weight:600}
+.lay button[aria-pressed=true]{border-color:var(--ink)}
+.bg{fill:light-dark(#dfe6ef,#22324a)}.wall-bg{fill:light-dark(#9aa8ba,#4d5f78)}
+.obj{cursor:pointer;stroke:#3d403a;stroke-width:.03;stroke-opacity:.7}.obj.own{stroke:#111;stroke-width:calc(var(--sw)*.8);stroke-opacity:1}
+.obj.s{stroke:#1d6fe0;stroke-width:calc(var(--sw)*1.4);stroke-opacity:1;filter:brightness(1.08)}
+.m3msg{position:absolute;inset:auto 12px 12px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px}
+#m3ctl button{font-size:14px}
+.selbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.selbar span{font-weight:600;font-size:14px}.sb{display:flex;gap:6px;flex-wrap:wrap}
+.sb button{min-height:44px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:transparent;font-weight:600;font-size:14px}
+.sb button.p{background:#1d6fe0;color:#fff;border-color:#1d6fe0}.sb button:disabled{opacity:.4}
+.lbl{font-family:Barlow,sans-serif;font-weight:700;fill:#1d1f1c;paint-order:stroke;stroke:#fff;stroke-linejoin:round;pointer-events:none;text-anchor:middle;dominant-baseline:middle}
+.hint{font-size:13px;color:var(--mut);margin:6px 2px 0}
+.empty{color:var(--mut);padding:30px 0;text-align:center}
+.hb{display:flex;gap:6px}.hb button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.5);font-weight:600;font-size:15px;background:transparent;color:#fff}.hb button.p{background:#fff;color:#0b4a8b;box-shadow:inset 0 0 0 2px #8fc0f0}
+.acts.top{position:sticky;top:-16px;margin:-16px 0 12px;padding:12px 0 10px;background:var(--card);z-index:1;border-bottom:1px solid var(--line)}
+.sheet{position:fixed;inset:0;z-index:10;display:none;background:rgba(0,0,0,.45);align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.pane{background:var(--card);width:100%;max-width:620px;border-radius:16px 16px 0 0;padding:16px max(4vw,16px) calc(16px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto}
+.pane h3{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:0}
+.pane .sub{color:var(--mut);font-size:14px;margin:4px 0 12px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.seg button{min-height:56px;border-radius:10px;border:2px solid var(--line);background:transparent;font-weight:600;font-size:16px}
+.seg button[aria-pressed=true]{border-color:var(--ink);background:var(--sc);color:#1d1f1c}
+label.f{display:block;font-size:14px;color:var(--mut);margin:14px 0 4px}
+.pct{display:flex;align-items:center;gap:10px}
+.pct input[type=range]{flex:1;height:44px;accent-color:#0b4a8b}
+.pct output{font:700 22px "Barlow Condensed",sans-serif;width:56px;text-align:right}
+.quick{display:flex;gap:6px;margin-top:4px}
+.quick button{flex:1;min-height:40px;border-radius:8px;border:1px solid var(--line);background:transparent}
+.in{width:100%;min-height:46px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:8px 10px;font-size:16px}
+textarea.in{min-height:80px;resize:vertical}
+.acts{display:flex;gap:8px;margin-top:16px}
+.acts button{flex:1;min-height:50px;border-radius:10px;border:0;font-weight:600;font-size:16px}
+.save{background:var(--top);color:#fff}
+.ghost{background:transparent;border:1px solid var(--line)!important}
+.hist{font-size:13px;color:var(--mut);margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+.hist div{padding:2px 0}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.note{font-size:13px;color:var(--mut);margin-top:14px}
+pre.exp{white-space:pre;overflow:auto;max-height:40vh;font-size:12px;background:var(--bg);padding:8px;border-radius:8px}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style></head><body>
+<header>
+  <div class="hrow"><h1>Bygg J<small>fremdrift</small></h1><div class="hb"><button id="bMine">Logg</button><button class="p" id="bExp">Eksporter</button></div></div><div class="sync" id="sync">Kobler til …</div>
+  <div class="scroll" id="storeys" role="group" aria-label="Etasje"></div>
+  <div class="filt" role="group" aria-label="Type">
+    <button data-f="alle" aria-pressed="true">Alle</button><button data-f="Støpesone" aria-pressed="false">Soner</button><button data-f="Sjakt" aria-pressed="false">Sjakter</button><button data-f="Etasje/fase" aria-pressed="false">Etasje</button>
+  </div>
+  <div class="vt" role="group" aria-label="Visning"><button data-v="plan" aria-pressed="true">Plantegning</button><button data-v="3d" aria-pressed="false">3D</button><button data-v="liste" aria-pressed="false">Liste</button></div>
+  <input class="search" id="q" type="search" placeholder="Søk: sone, sjakt, aktivitet …" autocomplete="off">
+</header>
+<main>
+  <section class="sum" id="sum"></section>
+  <section id="planV"><div class="lay" role="group" aria-label="Lag"><button data-l="v" aria-pressed="true">Søyler, vegger, fund.</button><button data-l="d" aria-pressed="false">Dekker</button></div>
+  <div class="selbar"><span id="selN"></span><div class="sb"><button id="bZone" class="ghost2"></button><button id="bClr" class="ghost2">Tøm</button><button id="bReg" class="p">Registrer</button></div></div>
+  <div class="lay" id="m3ctl" role="group" aria-label="3D-utvalg"><button data-m="kun">Én etasje</button><button data-m="under">Akkumulert</button><button data-m="d">Skjul dekker</button></div>
+  <div class="planbox" id="p3box" hidden><canvas id="c3" style="width:100%;height:100%;display:block;touch-action:none"></canvas><div class="m3msg" id="m3msg" hidden></div><div class="zb"><button id="r3" style="font-size:13px">Hele</button><button id="t3" style="font-size:13px">Topp</button></div></div>
+  <p class="hint" id="h3" hidden>Dra med én finger for å rotere, knip for å zoome og dra med to fingre for å flytte. Trykk på objekter for å velge dem, og trykk «Registrer». Standard er én etasje isolert. «Akkumulert» viser bygget opp til valgt etasje.</p>
+  <div class="planbox" id="pbox"><svg id="svg" role="img" aria-label="Plantegning"></svg><div class="zb"><button id="zIn" aria-label="Zoom inn">+</button><button id="zOut" aria-label="Zoom ut">−</button><button id="zAll" aria-label="Vis hele" style="font-size:13px">Hele</button></div></div>
+  <p class="hint" id="phint">Trykk på søyler, vegger eller dekker for å velge dem, og trykk «Registrer». Hvert objekt lagres for seg, koblet til sitt kontrollområde og sin aktivitet i MPP, og summeres opp til aktiviteten. Mørk kant = registrert objekt, blå = valgt. Knip eller dra for å zoome. Orientert som AFs sonekart.</p></section>
+  <div id="list"></div>
+  <p class="note">Plandata fra MS Project, statusdato 2026-12-06 (kontrolldokumentet). Det du registrerer her overstyrer MPP-status når skriptet kjøres på nytt med kontrolldokumentet.</p>
+</main>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sT"><div class="pane">
+  <div class="acts top"><button class="ghost" id="bCancel">Avbryt</button><button class="save" id="bSave">Lagre</button></div><h3 id="sT"></h3><div class="sub" id="sSub"></div>
+  <div class="seg" id="seg">
+    <button data-s="Ikke startet" style="--sc:var(--ikke)">Ikke startet</button>
+    <button data-s="Pågår" style="--sc:var(--pagar)">Pågår</button>
+    <button data-s="Ferdig" style="--sc:var(--ferdig)">Ferdig</button>
+  </div>
+  <div id="pctBox"><label class="f" for="pct">Prosent fullført</label>
+    <div class="pct"><input type="range" id="pct" min="0" max="100" step="5"><output id="pctO"></output></div>
+    <div class="quick"><button data-p="25">25</button><button data-p="50">50</button><button data-p="75">75</button><button data-p="90">90</button></div></div>
+  <label class="f" for="dato">Kontrolldato</label><input class="in" type="date" id="dato">
+  <label class="f" for="av">Kontrollert av</label><input class="in" id="av" autocomplete="name" placeholder="Navn eller initialer">
+  <label class="f" for="kom">Kommentar</label><textarea class="in" id="kom" placeholder="F.eks. gjenstår utsparinger akse 4"></textarea>
+  <div class="acts"><button class="ghost" id="bClear">Fjern registrering (bruk MPP)</button></div>
+  <div class="hist" id="hist"></div>
+</div></div>
+
+<div class="sheet" id="sheet2" role="dialog" aria-modal="true" aria-labelledby="s2T"><div class="pane">
+  <div class="acts top"><button class="ghost" id="b2Close">Lukk</button></div><h3 id="s2T"></h3><div id="s2B"></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+<style>#kodeDlg{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(11,74,139,.55);padding:16px}
+#kodeDlg .kd{background:var(--card);border-radius:14px;padding:18px;width:100%;max-width:380px}#kodeDlg h3{font:700 24px "Barlow Condensed",sans-serif;margin:0 0 6px}#kodeDlg p{color:var(--mut);margin:0 0 12px}</style>
+<script src="config.js"></script><script src="shim.js"></script>
+<script type="application/json" id="data">[["J1","Støpesone","J0-U1","J1.U1.4: Betongarbeider inntil eksisterende bygg","Bunnplate",3608,"2027-03-02","2027-03-31",0,"Ikke startet"],["J1","Støpesone","J0-U1","J1.U1.4: Betongarbeider inntil eksisterende bygg","Betongvegger og søyler",3865,"2027-04-01","2027-04-14",0,"Ikke startet"],["J1","Støpesone","J0-01","J1.U1.4: Betongarbeider inntil eksisterende bygg","Dekke over plan U1",3866,"2027-04-15","2027-05-05",0,"Ikke startet"],["J1","Støpesone","J0-01","J1.01.1 (Forhøyet dekke rundt A sjakter) - Utføres innunder d.o.03","Betongvegger og søyler",3872,"2027-03-19","2027-04-09",0,"Ikke startet"],["J1","Støpesone","J0-02","J1.01.1 (Forhøyet dekke rundt A sjakter) - Utføres innunder d.o.03","Dekke over plan 01",3874,"2027-04-12","2027-04-30",0,"Ikke startet"],["J1","Støpesone","J0-01, J0-02","J1.02.1.1 (Forhøyet dekke rundt A sjakter) - Utføres innunder d.o.03","Betongvegger og søyler",3869,"2027-04-12","2027-04-23",0,"Ikke startet"],["J1","Støpesone","J0-03","J1.02.1.1 (Forhøyet dekke rundt A sjakter) - Utføres innunder d.o.03","Dekke over plan 02",3870,"2027-04-26","2027-05-19",0,"Ikke startet"],["J1","Etasje/fase","J0-U1, J0-U2, J0-U3","Plasstøpt betong U3","Plasstøpt betong U3",3609,"2025-10-09","2026-06-03",100,"Ferdig"],["J1","Etasje/fase","J0-U1","Plasstøpt betong U2","Plasstøpt betong U2",3611,"2026-01-29","2026-10-01",100,"Ferdig"],["J1","Etasje/fase","J0-U2","Plasstøpt betong U2","Bunnplate",3613,"2026-01-29","2026-07-01",100,"Ferdig"],["J1","Etasje/fase","J0-U2","Plasstøpt betong U2","Betongvegger og søyler",3614,"2026-04-17","2026-08-12",100,"Ferdig"],["J1","Etasje/fase","J0-U1","Plasstøpt betong U2","Dekke over plan U2",3615,"2026-07-02","2026-10-01",100,"Ferdig"],["J1","Etasje/fase","J0-U1","Plasstøpt betong U1","Plasstøpt betong U1",3624,"2026-10-01","2026-12-04",68,"Pågår - forsinket"],["J1","Støpesone","J0-U1","J1.U1.3","J1.U1.3",3625,"2026-10-01","2026-10-30",100,"Ferdig"],["J1","Støpesone","J0-U1","J1.U1.3","Betongvegger og søyler",3626,"2026-10-01","2026-10-14",100,"Ferdig"],["J1","Støpesone","J0-01","J1.U1.3","Dekke over plan U1",3627,"2026-10-14","2026-10-30",100,"Ferdig"],["J1","Støpesone","J0-U1","J1.U1.2","Betongvegger og søyler",3629,"2026-10-09","2026-10-23",100,"Ferdig"],["J1","Støpesone","J0-01","J1.U1.2","Dekke over plan U1",3630,"2026-10-26","2026-11-11",100,"Ferdig"],["J1","Støpesone","J0-U1","J1.U1.1","Fundamenter, søyler og vegger i U2,5 - MNO kulvert",4096,"2026-10-21","2026-11-09",100,"Ferdig"],["J1","Støpesone","J0-01","J1.U1.1","Dekke over U2 - MNO kulvert",4095,"2026-11-09","2026-11-18",100,"Ferdig"],["J1","Støpesone","J0-01, J0-U1","J1.U1.1","Betongvegger og søyler U1",3632,"2026-11-17","2026-11-26",10,"Pågår - forsinket"],["J1","Etasje/fase","J0-01, J0-02, J0-08","Plasstøpt betong 01","Plasstøpt betong 01",3634,"2026-11-02","2026-12-07",80,"Pågår"],["J1","Støpesone","J0-01","J1.01.3","Betongvegger og søyler",3636,"2026-11-02","2026-11-12",100,"Ferdig"],["J1","Støpesone","J0-02","J1.01.3","Dekke over plan 01",3638,"2026-11-12","2026-11-25",95,"Pågår - forsinket"],["J1","Støpesone","J0-01","J1.01.2","Betongvegger og søyler",3640,"2026-11-12","2026-11-24",92,"Pågår - forsinket"],["J1","Støpesone","J0-02","J1.01.2","Dekke over plan 01",3642,"2026-11-24","2026-12-07",30,"Pågår"],["J1","Etasje/fase","J0-02, J0-08","Plasstøpt betong 02","Plasstøpt betong 02",3647,"2026-11-26","2027-01-22",0,"Forsinket oppstart"],["J1","Støpesone","J0-02","J1.02.3","Betongvegger og søyler",3649,"2026-11-26","2026-12-09",0,"Forsinket oppstart"],["J1","Støpesone","J0-03","J1.02.3","Dekke over plan 02",3650,"2026-12-10","2027-01-06",0,"Ikke startet"],["J1","Støpesone","J0-02","J1.02.2","Betongvegger og søyler",3652,"2026-12-08","2027-01-04",0,"Ikke startet"],["J1","Støpesone","J0-03","J1.02.2","Dekke over plan 02",3653,"2027-01-05","2027-01-18",0,"Ikke startet"],["J1","Etasje/fase","J0-03","Plasstøpt betong 03","Plasstøpt betong 03",3657,"2027-01-07","2027-02-19",0,"Ikke startet"],["J1","Støpesone","J0-03","J1.03.3","Betongvegger og søyler",3659,"2027-01-07","2027-01-20",0,"Ikke startet"],["J1","Støpesone","J0-04","J1.03.3","Dekke over plan 03",3660,"2027-01-21","2027-02-03",0,"Ikke startet"],["J1","Støpesone","J0-03","J1.03.2","Betongvegger og søyler",3662,"2027-01-19","2027-02-01",0,"Ikke startet"],["J1","Støpesone","J0-04","J1.03.2","Dekke over plan 03",3663,"2027-02-02","2027-02-15",0,"Ikke startet"],["J1","Støpesone","J0-03","J1.03.1","Betongvegger og søyler",3665,"2027-01-25","2027-02-08",0,"Ikke startet"],["J1","Støpesone","J0-04","J1.03.1","Dekke over plan 03",3666,"2027-02-09","2027-02-19",0,"Ikke startet"],["J1","Støpesone","J0-04","J1.04.3","Betongvegger og søyler",3671,"2027-02-04","2027-02-17",0,"Ikke startet"],["J1","Støpesone","J0-05","J1.04.3","Dekke over plan 04",3672,"2027-02-18","2027-03-02",0,"Ikke startet"],["J1","Støpesone","J0-04","J1.04.2","Betongvegger og søyler",3674,"2027-02-16","2027-03-01",0,"Ikke startet"],["J1","Støpesone","J0-05","J1.04.2","Dekke over plan 04",3675,"2027-03-02","2027-03-12",0,"Ikke startet"],["J1","Støpesone","J0-04","J1.04.1","Betongvegger og søyler",3677,"2027-02-22","2027-03-08",0,"Ikke startet"],["J1","Støpesone","J0-05","J1.04.1","Dekke over plan 04",3678,"2027-03-09","2027-03-19",0,"Ikke startet"],["J1","Etasje/fase","J0-05","Plasstøpt betong 05","Plasstøpt betong 05",3679,"2027-03-12","2027-03-19",0,"Ikke startet"],["J1","Etasje/fase","J0-05","Plasstøpt betong 05","J1.05: Betongvegger",3680,"2027-03-12","2027-03-19",0,"Ikke startet"],["J1","Sjakt","J0-01, J0-U1","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 01 til 02",2965,"2026-08-27","2026-09-09",100,"Ferdig"],["J1","Sjakt","J0-03","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 03 til 04",2967,"2026-10-30","2026-11-12",100,"Ferdig"],["J1","Sjakt","J0-04","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 04 til 05",3160,"2026-11-13","2026-11-24",100,"Ferdig"],["J1","Sjakt","J0-05","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 05 til 06",2968,"2026-11-25","2026-12-02",100,"Ferdig"],["J1","Sjakt","J0-06","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 06 til 07",2970,"2026-12-15","2027-01-07",0,"Ikke startet"],["J1","Sjakt","J0-07","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 07 til 08",2971,"2027-01-08","2027-01-19",0,"Ikke startet"],["J1","Sjakt","J0-08","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 08 til 09",2972,"2027-01-20","2027-01-29",0,"Ikke startet"],["J1","Sjakt","J0-09","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 09 til 10",2973,"2027-02-01","2027-02-10",0,"Ikke startet"],["J1","Sjakt","J0-10","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 10 til 11",2974,"2027-02-11","2027-02-22",0,"Ikke startet"],["J1","Sjakt","J0-11","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 11 til 12",2975,"2027-02-23","2027-03-05",0,"Ikke startet"],["J1","Sjakt","J0-12","Sjakt C.1 - plan 01 til plan 13 (tak)","Plan 12 til 13 (plan 13 =  tak)",2977,"2027-03-08","2027-03-19",0,"Ikke startet"],["J1","Sjakt","J0-01","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 01 til 02",2953,"2026-11-25","2026-12-01",0,"Forsinket oppstart"],["J1","Sjakt","J0-02","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 02 til 03",2954,"2026-12-07","2026-12-14",0,"Ikke startet"],["J1","Sjakt","J0-03","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 03 til 04",2955,"2026-12-15","2027-01-05",0,"Ikke startet"],["J1","Sjakt","J0-04","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 04 til 05",2956,"2027-01-06","2027-01-13",0,"Ikke startet"],["J1","Sjakt","J0-05","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 05 til 06",2957,"2027-01-14","2027-01-21",0,"Ikke startet"],["J1","Sjakt","J0-06","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 06 til 07",2958,"2027-01-22","2027-01-29",0,"Ikke startet"],["J1","Sjakt","J0-07","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 07 til 08",2959,"2027-02-01","2027-02-08",0,"Ikke startet"],["J1","Sjakt","J0-08","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 08 til 09",2960,"2027-02-09","2027-02-16",0,"Ikke startet"],["J1","Sjakt","J0-09","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 09 til 10",2961,"2027-02-17","2027-02-24",0,"Ikke startet"],["J1","Sjakt","J0-10","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 10 til 11",2962,"2027-02-25","2027-03-04",0,"Ikke startet"],["J1","Sjakt","J0-12","Sjakt B1 - plan 01 til plan 13 (tak)","Plan 12 til 13 (plan 13 =  tak)",2978,"2027-03-15","2027-03-30",0,"Ikke startet"],["J1","Sjakt","J0-01","Sjakt A2 - plan 01 til plan 14","Plan 01 til 02",3705,"2026-12-04","2026-12-10",0,"Forsinket oppstart"],["J1","Sjakt","J0-02","Sjakt A2 - plan 01 til plan 14","Plan 02 til 03",3706,"2026-12-11","2026-12-18",0,"Ikke startet"],["J1","Sjakt","J0-03","Sjakt A2 - plan 01 til plan 14","Plan 03 til 04",3707,"2027-01-11","2027-01-18",0,"Ikke startet"],["J1","Sjakt","J0-04","Sjakt A2 - plan 01 til plan 14","Plan 04 til 05",3708,"2027-01-19","2027-01-26",0,"Ikke startet"],["J1","Sjakt","J0-05","Sjakt A2 - plan 01 til plan 14","Plan 05 til 06",3709,"2027-01-27","2027-02-03",0,"Ikke startet"],["J1","Sjakt","J0-06","Sjakt A2 - plan 01 til plan 14","Plan 06 til 07",3710,"2027-02-04","2027-02-10",0,"Ikke startet"],["J1","Sjakt","J0-07","Sjakt A2 - plan 01 til plan 14","Plan 07 til 08",3711,"2027-02-11","2027-02-17",0,"Ikke startet"],["J1","Sjakt","J0-08","Sjakt A2 - plan 01 til plan 14","Plan 08 til 09",3712,"2027-02-18","2027-02-24",0,"Ikke startet"],["J1","Sjakt","J0-09","Sjakt A2 - plan 01 til plan 14","Plan 09 til 10",3713,"2027-02-25","2027-03-03",0,"Ikke startet"],["J1","Sjakt","J0-10","Sjakt A2 - plan 01 til plan 14","Plan 10 til 11",3714,"2027-03-04","2027-03-10",0,"Ikke startet"],["J1","Sjakt","J0-11","Sjakt A2 - plan 01 til plan 14","Plan 11 til 12",3715,"2027-03-11","2027-03-17",0,"Ikke startet"],["J1","Sjakt","J0-12, J0-13","Sjakt A2 - plan 01 til plan 14","Plan 12 til 13",3716,"2027-03-18","2027-04-02",0,"Ikke startet"],["J1","Sjakt","J0-01","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 01 til 02",2948,"2026-12-15","2027-01-04",0,"Ikke startet"],["J1","Sjakt","J0-03","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 03 til 04",2952,"2027-01-18","2027-01-22",0,"Ikke startet"],["J1","Sjakt","J0-04","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 04 til 05",2951,"2027-01-25","2027-01-29",0,"Ikke startet"],["J1","Sjakt","J0-05","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 05 til 06",2950,"2027-02-01","2027-02-05",0,"Ikke startet"],["J1","Sjakt","J0-06","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 06 til 07",2949,"2027-02-08","2027-02-12",0,"Ikke startet"],["J1","Sjakt","J0-07","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 07 til 08",2946,"2027-02-15","2027-02-19",0,"Ikke startet"],["J1","Sjakt","J0-08","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 08 til 09",2945,"2027-02-22","2027-02-26",0,"Ikke startet"],["J1","Sjakt","J0-09","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 09 til 10",2944,"2027-03-01","2027-03-05",0,"Ikke startet"],["J1","Sjakt","J0-10","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 10 til 11",2943,"2027-03-08","2027-03-12",0,"Ikke startet"],["J1","Sjakt","J0-11","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 11 til 12",2942,"2027-03-15","2027-03-19",0,"Ikke startet"],["J1","Sjakt","J0-12, J0-13","Sjakt A1 - plan 01 til plan 14 (Må nedprioriteres ovenfor sjakt A2 - Mulig replanlegging senere)","Plan 12 til 13",2941,"2027-03-30","2027-04-05",0,"Ikke startet"],["J1","Etasje/fase","J0-06","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1758,"2027-04-05","2027-04-14",0,"Ikke startet"],["J1","Etasje/fase","J0-07","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1759,"2027-04-20","2027-04-29",0,"Ikke startet"],["J1","Etasje/fase","J0-08","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1761,"2027-05-05","2027-05-19",0,"Ikke startet"],["J1","Etasje/fase","J0-09","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1762,"2027-05-25","2027-06-03",0,"Ikke startet"],["J1","Etasje/fase","J0-10","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1763,"2027-06-09","2027-06-18",0,"Ikke startet"],["J1","Etasje/fase","J0-11","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1764,"2027-06-24","2027-07-05",0,"Ikke startet"],["J1","Etasje/fase","J0-12","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1765,"2027-07-09","2027-07-20",0,"Ikke startet"],["J1","Etasje/fase","J0-13","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger + sjakt B2 og B3, mindre dekkestøper m.m",1766,"2027-07-26","2027-08-04",0,"Ikke startet"],["J1","Etasje/fase","J0-13, J0-14","Konstruktiv påstøp plan 13 og 14(tak) + kompletterende betongarbeid","Konstruktiv påstøp plan 13 og 14(tak) + kompletterende betongarbeid",684,"2027-08-17","2027-09-01",0,"Ikke startet"],["J1","Etasje/fase","J0-12","Konstruktiv påstøp plan 12 + kompletterende betongarbeid","Konstruktiv påstøp plan 12 + kompletterende betongarbeid",683,"2027-09-02","2027-09-15",0,"Ikke startet"],["J1","Etasje/fase","J0-11","Konstruktiv påstøp plan 11 + kompletterende betongarbeid","Konstruktiv påstøp plan 11 + kompletterende betongarbeid",682,"2027-09-16","2027-09-29",0,"Ikke startet"],["J1","Etasje/fase","J0-10","Konstruktiv påstøp plan 10 + kompletterende betongarbeid","Konstruktiv påstøp plan 10 + kompletterende betongarbeid",681,"2027-08-10","2027-08-23",0,"Ikke startet"],["J1","Etasje/fase","J0-09","Konstruktiv påstøp plan 9 + kompletterende betongarbeid","Konstruktiv påstøp plan 9 + kompletterende betongarbeid",680,"2027-07-26","2027-08-06",0,"Ikke startet"],["J1","Etasje/fase","J0-08","Konstruktiv påstøp plan 8 + kompletterende betongarbeid","Konstruktiv påstøp plan 8 + kompletterende betongarbeid",679,"2027-07-09","2027-07-22",0,"Ikke startet"],["J1","Etasje/fase","J0-07","Konstruktiv påstøp plan 7 + kompletterende betongarbeid","Konstruktiv påstøp plan 7 + kompletterende betongarbeid",678,"2027-06-24","2027-07-07",0,"Ikke startet"],["J1","Etasje/fase","J0-06","Konstruktiv påstøp plan 6 + kompletterende betongarbeid","Konstruktiv påstøp plan 6 + kompletterende betongarbeid",677,"2027-06-09","2027-06-22",0,"Ikke startet"],["J2","Støpesone","J0-U1","J2.U1.4: Plasstøpt betong U1 til 01","Betongvegger og søyler",3882,"2027-04-05","2027-04-16",0,"Ikke startet"],["J2","Støpesone","J0-01","J2.U1.4: Plasstøpt betong U1 til 01","Dekke over plan U1",3883,"2027-04-19","2027-05-11",0,"Ikke startet"],["J2","Etasje/fase","J0-U2, J0-U3","Plasstøpt betong U3","Plasstøpt betong U3",3527,"2025-10-01","2026-06-09",100,"Ferdig"],["J2","Etasje/fase","J0-U2","Plasstøpt betong U2","Bunnplate",3531,"2026-03-04","2026-07-07",100,"Ferdig"],["J2","Etasje/fase","J0-U2","Plasstøpt betong U2","Betongvegger og søyler",3532,"2026-06-24","2026-10-13",100,"Ferdig"],["J2","Etasje/fase","J0-U1","Plasstøpt betong U2","Dekke over plan U2 og bunnplate",3533,"2026-08-05","2026-10-27",100,"Ferdig"],["J2","Etasje/fase","J0-01, J0-U1","Plasstøpt betong U1","Plasstøpt betong U1",3542,"2026-10-06","2026-12-16",44,"Pågår"],["J2","Støpesone","J0-U1","J2.U1.3 (Glassgate)","Betongvegger og søyler",3544,"2026-11-03","2026-11-20",100,"Ferdig"],["J2","Støpesone","J0-01","J2.U1.3 (Glassgate)","Dekke over plan U1",3545,"2026-11-23","2026-12-16",40,"Pågår"],["J2","Støpesone","J0-U1","J2.U1.2","Betongvegger og søyler",3547,"2026-10-06","2026-10-20",100,"Ferdig"],["J2","Støpesone","J0-01","J2.U1.2","Dekke over plan U1",3548,"2026-10-21","2026-11-09",100,"Ferdig"],["J2","Støpesone","J0-U1","J2.U1.1 - Del 1","Betongvegger og søyler",3550,"2026-10-26","2026-11-09",80,"Pågår - forsinket"],["J2","Støpesone","J0-01","J2.U1.1 - Del 1","Dekke over plan U1",3551,"2026-11-09","2026-11-26",10,"Pågår - forsinket"],["J2","Støpesone","J0-U1","J2.U1.1 - Del 2","Betongvegger og søyler",3690,"2026-11-12","2026-11-26",80,"Pågår - forsinket"],["J2","Støpesone","J0-01","J2.U1.1 - Del 2","Dekke over plan U1",3691,"2026-11-27","2026-12-15",30,"Pågår"],["J2","Etasje/fase","J0-01","Plasstøpt betong 01","Plasstøpt betong 01",3552,"2026-11-23","2027-01-26",0,"Forsinket oppstart"],["J2","Støpesone","J0-01","J2.01.2","Betongvegger og søyler",3554,"2026-11-23","2026-12-07",0,"Forsinket oppstart"],["J2","Støpesone","J0-02","J2.01.2","Dekke over plan 01",3556,"2026-12-08","2027-01-04",0,"Ikke startet"],["J2","Støpesone","J0-01, J0-07, J0-08","J2.01.1 - Del 1","Betongvegger og søyler",3558,"2026-12-03","2026-12-17",0,"Forsinket oppstart"],["J2","Støpesone","J0-02","J2.01.1 - Del 1","Dekke over plan 01",3560,"2026-12-18","2027-01-14",0,"Ikke startet"],["J2","Støpesone","J0-01","J2.01.1 - Del 2","Betongvegger og søyler",3562,"2026-12-15","2027-01-12",0,"Ikke startet"],["J2","Etasje/fase","J0-02","Plasstøpt betong 02","Plasstøpt betong 02",3565,"2027-01-04","2027-02-15",0,"Ikke startet"],["J2","Støpesone","J0-02","J2.02.2","Betongvegger og søyler",3567,"2027-01-04","2027-01-11",0,"Ikke startet"],["J2","Støpesone","J0-03","J2.02.2","Dekke over plan 02",3568,"2027-01-12","2027-01-22",0,"Ikke startet"],["J2","Støpesone","J0-02","J2.02.1 - Del 1","Betongvegger og søyler",3570,"2027-01-14","2027-01-21",0,"Ikke startet"],["J2","Støpesone","J0-03","J2.02.1 - Del 1","Dekke over plan 02",3571,"2027-01-22","2027-02-03",0,"Ikke startet"],["J2","Støpesone","J0-02","J2.02.1 - Del 2","Betongvegger og søyler",3573,"2027-01-26","2027-02-02",0,"Ikke startet"],["J2","Etasje/fase","J0-03","Plasstøpt betong 03","Plasstøpt betong 03",3575,"2027-01-22","2027-03-05",0,"Ikke startet"],["J2","Støpesone","J0-03","J2.03.2","Betongvegger og søyler",3577,"2027-01-22","2027-01-29",0,"Ikke startet"],["J2","Støpesone","J0-04","J2.03.2","Dekke over plan 03",3578,"2027-02-01","2027-02-11",0,"Ikke startet"],["J2","Støpesone","J0-03","J2.03.1 - Del 1","Betongvegger og søyler",3580,"2027-02-03","2027-02-10",0,"Ikke startet"],["J2","Støpesone","J0-03, J0-04","J2.03.1 - Del 1","Dekke over plan 03",3581,"2027-02-11","2027-02-23",0,"Ikke startet"],["J2","Støpesone","J0-03","J2.03.1 - Del 2","Betongvegger og søyler",3583,"2027-02-15","2027-02-22",0,"Ikke startet"],["J2","Støpesone","J0-03, J0-04","J2.03.1 - Del 2","Dekke over plan 03",3584,"2027-02-23","2027-03-05",0,"Ikke startet"],["J2","Støpesone","J0-05","J2.04.2","Dekke over plan 04",3588,"2027-02-19","2027-03-03",0,"Ikke startet"],["J2","Støpesone","J0-04","J2.04.1 - Del 1","Betongvegger og søyler",3590,"2027-02-23","2027-03-02",0,"Ikke startet"],["J2","Støpesone","J0-05","J2.04.1 - Del 1","Dekke over plan 04",3591,"2027-03-03","2027-03-15",0,"Ikke startet"],["J2","Støpesone","J0-04","J2.04.1 - Del 2","Betongvegger og søyler",3593,"2027-03-05","2027-03-12",0,"Ikke startet"],["J2","Støpesone","J0-05","J2.04.1 - Del 2","Dekke over plan 04",3594,"2027-03-15","2027-04-02",0,"Ikke startet"],["J2","Etasje/fase","J0-05","Plasstøpt betong 05","Plasstøpt betong 05",3595,"2027-04-02","2027-04-12",0,"Ikke startet"],["J2","Sjakt","J0-U1","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan U1 til 01",2901,"2026-09-02","2026-09-17",100,"Ferdig"],["J2","Sjakt","J0-01","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 01 til 02",2898,"2026-09-25","2026-10-12",100,"Ferdig"],["J2","Sjakt","J0-02","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 02 til 03",2897,"2026-10-13","2026-10-28",100,"Ferdig"],["J2","Sjakt","J0-03","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 03 til 04",2896,"2026-11-03","2026-11-16",100,"Ferdig"],["J2","Sjakt","J0-04","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 04 til 05",2895,"2026-11-17","2026-11-30",50,"Pågår - forsinket"],["J2","Sjakt","J0-05","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 05 til 06",2894,"2026-12-01","2026-12-14",0,"Forsinket oppstart"],["J2","Sjakt","J0-06","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 06 til 07",2893,"2026-12-15","2027-01-12",0,"Ikke startet"],["J2","Sjakt","J0-07","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 07 til 08",2892,"2027-01-13","2027-01-28",0,"Ikke startet"],["J2","Sjakt","J0-08","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 08 til 09",2891,"2027-01-29","2027-02-15",0,"Ikke startet"],["J2","Sjakt","J0-09","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 09 til 10",2900,"2027-02-16","2027-03-03",0,"Ikke startet"],["J2","Sjakt","J0-10","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 10 til 11",2899,"2027-03-04","2027-03-19",0,"Ikke startet"],["J2","Sjakt","J0-11","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 11 til 12 - Klatring stoppes her, klart for oppstart prefab, aktiviteter under må re-planlegges iht. tiltak",2890,"2027-03-30","2027-04-14",0,"Ikke startet"],["J2","Sjakt","J0-12","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 12 til 13",2889,"2027-04-15","2027-04-28",0,"Ikke startet"],["J2","Sjakt","J0-13","Sjakt E2 - plan U1 til plan 14 (Nivå med helikopterplattform)","Plan 13 til 14 (nivå med helikopterplattform) - NB! Kan evt. nedprioriteres og tas samtidig eller etter helikopterplattformer.",3011,"2027-04-29","2027-05-10",0,"Ikke startet"],["J2","Sjakt","J0-U1, J0-U2","Sjakt E4 - plan U1 til plan 13 (tak)","Plan U1 til 01",2998,"2026-09-02","2026-09-17",100,"Ferdig"],["J2","Sjakt","J0-01","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 01 til 02",2999,"2026-09-25","2026-10-12",100,"Ferdig"],["J2","Sjakt","J0-02","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 02 til 03",3000,"2026-10-13","2026-10-28",100,"Ferdig"],["J2","Sjakt","J0-03","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 03 til 04",3001,"2026-11-03","2026-11-16",100,"Ferdig"],["J2","Sjakt","J0-04","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 04 til 05",3002,"2026-11-17","2026-11-30",50,"Pågår - forsinket"],["J2","Sjakt","J0-05","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 05 til 06",3003,"2026-12-01","2026-12-14",0,"Forsinket oppstart"],["J2","Sjakt","J0-06","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 06 til 07",3004,"2026-12-15","2027-01-12",0,"Ikke startet"],["J2","Sjakt","J0-07","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 07 til 08",3005,"2027-01-13","2027-01-28",0,"Ikke startet"],["J2","Sjakt","J0-08","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 08 til 09",3006,"2027-01-29","2027-02-15",0,"Ikke startet"],["J2","Sjakt","J0-09","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 09 til 10",3007,"2027-02-16","2027-03-03",0,"Ikke startet"],["J2","Sjakt","J0-10","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 10 til 11",3008,"2027-03-04","2027-03-19",0,"Ikke startet"],["J2","Sjakt","J0-11","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 11 til 12 - Klatring stoppes her, klart for oppstart prefab, aktiviteter under må re-planlegges iht. tiltak",3009,"2027-03-30","2027-04-14",0,"Ikke startet"],["J2","Sjakt","J0-12","Sjakt E4 - plan U1 til plan 13 (tak)","Plan 12 til 13 (tak)",3010,"2027-04-15","2027-04-28",0,"Ikke startet"],["J2","Sjakt","J0-U1, J0-U2","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan U1 til 01",2919,"2026-09-02","2026-09-17",100,"Ferdig"],["J2","Sjakt","J0-01","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 01 til 02",2918,"2026-09-25","2026-10-12",100,"Ferdig"],["J2","Sjakt","J0-02","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 02 til 03",2917,"2026-10-13","2026-10-28",100,"Ferdig"],["J2","Sjakt","J0-03","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 03 til 04",2916,"2026-11-03","2026-11-16",100,"Ferdig"],["J2","Sjakt","J0-04","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 04 til 05",2915,"2026-11-17","2026-11-30",50,"Pågår - forsinket"],["J2","Sjakt","J0-05","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 05 til 06",2914,"2026-12-01","2026-12-14",0,"Forsinket oppstart"],["J2","Sjakt","J0-06","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 06 til 07",2913,"2026-12-15","2027-01-12",0,"Ikke startet"],["J2","Sjakt","J0-07","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 07 til 08",2912,"2027-01-13","2027-01-28",0,"Ikke startet"],["J2","Sjakt","J0-08","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 08 til 09",2911,"2027-01-29","2027-02-15",0,"Ikke startet"],["J2","Sjakt","J0-09","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 09 til 10",2910,"2027-02-16","2027-03-03",0,"Ikke startet"],["J2","Sjakt","J0-10","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 10 til 11",2909,"2027-03-04","2027-03-19",0,"Ikke startet"],["J2","Sjakt","J0-11, J0-12","Sjakt E1 - plan U1 til plan 12 (nivå under tak)","Plan 11 til 12 (nivå under tak) - Klatring stoppes her, klart for oppstart prefab",2908,"2027-03-30","2027-04-14",0,"Ikke startet"],["J2","Sjakt","J0-U1, J0-U2","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan U1 til 01",2984,"2026-09-02","2026-09-17",100,"Ferdig"],["J2","Sjakt","J0-01","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 01 til 02",2985,"2026-09-25","2026-10-12",100,"Ferdig"],["J2","Sjakt","J0-02","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 02 til 03",2986,"2026-10-13","2026-10-28",100,"Ferdig"],["J2","Sjakt","J0-03","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 03 til 04",2987,"2026-11-03","2026-11-16",100,"Ferdig"],["J2","Sjakt","J0-04","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 04 til 05",2988,"2026-11-17","2026-11-30",50,"Pågår - forsinket"],["J2","Sjakt","J0-05","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 05 til 06",2989,"2026-12-01","2026-12-14",0,"Forsinket oppstart"],["J2","Sjakt","J0-06","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 06 til 07",2990,"2026-12-15","2027-01-12",0,"Ikke startet"],["J2","Sjakt","J0-07","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 07 til 08",2991,"2027-01-13","2027-01-28",0,"Ikke startet"],["J2","Sjakt","J0-08","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 08 til 09",2992,"2027-01-29","2027-02-15",0,"Ikke startet"],["J2","Sjakt","J0-09","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 09 til 10",2993,"2027-02-16","2027-03-03",0,"Ikke startet"],["J2","Sjakt","J0-10","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 10 til 11",2994,"2027-03-04","2027-03-19",0,"Ikke startet"],["J2","Sjakt","J0-11","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 11 til 12 - Klatring stoppes her, klart for oppstart prefab, aktiviteter under må re-planlegges iht. tiltak",2995,"2027-03-30","2027-04-14",0,"Ikke startet"],["J2","Sjakt","J0-13","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 13 til 14 - NB! Kan evt. nedprioriteres og tas samtidig eller etter helikopterplattformer.",3013,"2027-04-29","2027-05-14",0,"Ikke startet"],["J2","Sjakt","J0-14","Sjakt E3 - plan U1 til plan 15 (nivå over helikopterplattform)","Plan 14 til 15 (øverste nivå til helikopterplattform) - NB! Kan evt. nedprioriteres og tas samtidig eller etter helikopterplattformer.",3012,"2027-05-18","2027-05-31",0,"Ikke startet"],["J2","Sjakt","J0-02","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 02 til 03",2933,"2027-01-14","2027-01-20",0,"Ikke startet"],["J2","Sjakt","J0-03","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 03 til 04",2932,"2027-01-21","2027-01-27",0,"Ikke startet"],["J2","Sjakt","J0-04","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 04 til 05",2931,"2027-01-28","2027-02-03",0,"Ikke startet"],["J2","Sjakt","J0-05","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 05 til 06",2930,"2027-02-04","2027-02-10",0,"Ikke startet"],["J2","Sjakt","J0-06","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 06 til 07",2929,"2027-02-11","2027-02-17",0,"Ikke startet"],["J2","Sjakt","J0-07","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 07 til 08",2928,"2027-02-18","2027-02-24",0,"Ikke startet"],["J2","Sjakt","J0-08","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 08 til 09",2927,"2027-02-25","2027-03-03",0,"Ikke startet"],["J2","Sjakt","J0-09","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 09 til 10",2926,"2027-03-04","2027-03-10",0,"Ikke startet"],["J2","Sjakt","J0-10","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 10 til 11",2925,"2027-03-11","2027-03-17",0,"Ikke startet"],["J2","Sjakt","J0-11","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 11 til 12",2924,"2027-03-18","2027-04-01",0,"Ikke startet"],["J2","Sjakt","J0-12","Sjakt D1 - plan 01 til plan 13 (tak under helikopterplattform J2)","Plan 12 til 13 (tak under helikopterplattform J2)",2923,"2027-04-02","2027-04-08",0,"Ikke startet"],["J2","Etasje/fase","J0-06","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1788,"2027-04-19","2027-04-28",0,"Ikke startet"],["J2","Etasje/fase","J0-07","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1789,"2027-05-04","2027-05-18",0,"Ikke startet"],["J2","Etasje/fase","J0-08","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1790,"2027-05-24","2027-06-02",0,"Ikke startet"],["J2","Etasje/fase","J0-09","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1791,"2027-06-08","2027-06-17",0,"Ikke startet"],["J2","Etasje/fase","J0-10","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1792,"2027-06-23","2027-07-02",0,"Ikke startet"],["J2","Etasje/fase","J0-11","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1793,"2027-07-08","2027-07-19",0,"Ikke startet"],["J2","Etasje/fase","J0-12","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1794,"2027-07-23","2027-08-03",0,"Ikke startet"],["J2","Etasje/fase","J0-13","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m","Betongarbeider: Plasstøpte vegger, mindre dekkestøper m.m",1795,"2027-08-09","2027-08-18",0,"Ikke startet"],["J2","Etasje/fase","J0-13","Konstruktiv påstøp plan 13 (tak) + kompletterende betongarbeid","Konstruktiv påstøp plan 13 (tak) + kompletterende betongarbeid",940,"2027-08-31","2027-09-15",0,"Ikke startet"],["J2","Etasje/fase","J0-12","Konstruktiv påstøp plan 12 + kompletterende betongarbeid","Konstruktiv påstøp plan 12 + kompletterende betongarbeid",938,"2027-09-16","2027-09-29",0,"Ikke startet"],["J2","Etasje/fase","J0-11","Konstruktiv påstøp plan 11 + kompletterende betongarbeid","Konstruktiv påstøp plan 11 + kompletterende betongarbeid",936,"2027-09-30","2027-10-13",0,"Ikke startet"],["J2","Etasje/fase","J0-10","Konstruktiv påstøp plan 10 + kompletterende betongarbeid","Konstruktiv påstøp plan 10 + kompletterende betongarbeid",934,"2027-08-24","2027-09-06",0,"Ikke startet"],["J2","Etasje/fase","J0-09","Konstruktiv påstøp plan 9 + kompletterende betongarbeid","Konstruktiv påstøp plan 9 + kompletterende betongarbeid",932,"2027-08-09","2027-08-20",0,"Ikke startet"],["J2","Etasje/fase","J0-08","Konstruktiv påstøp plan 8 + kompletterende betongarbeid","Konstruktiv påstøp plan 8 + kompletterende betongarbeid",930,"2027-07-23","2027-08-05",0,"Ikke startet"],["J2","Etasje/fase","J0-07","Konstruktiv påstøp plan 7 + kompletterende betongarbeid","Konstruktiv påstøp plan 7 + kompletterende betongarbeid",928,"2027-07-08","2027-07-21",0,"Ikke startet"],["J2","Etasje/fase","J0-06","Konstruktiv påstøp plan 6 + kompletterende betongarbeid","Konstruktiv påstøp plan 6 + kompletterende betongarbeid",926,"2027-06-23","2027-07-06",0,"Ikke startet"],["J3","Støpesone","J0-U1","J3.U1.4","Betongvegger og søyler",4040,"2027-07-19","2027-07-28",10,"Pågår"],["J3","Støpesone","J0-01","J3.U1.4","Dekke over plan U1",4038,"2027-07-29","2027-08-11",10,"Pågår"],["J3","Støpesone","J0-01","J3.01.3","Betongvegger og søyler",4042,"2027-07-29","2027-08-09",0,"Ikke startet"],["J3","Støpesone","J0-02","J3.01.3","Dekke over plan 01",4041,"2027-08-10","2027-08-23",0,"Ikke startet"],["J3","Støpesone","J0-02","J3.02.3","Betongvegger og søyler",4080,"2027-08-24","2027-09-02",0,"Ikke startet"],["J3","Støpesone","J0-03","J3.02.3","Dekke over plan 02",4081,"2027-09-03","2027-09-16",0,"Ikke startet"],["J3","Støpesone","J0-03","J3.03.3","Betongvegger og søyler",4082,"2027-09-17","2027-09-28",0,"Ikke startet"],["J3","Støpesone","J0-04","J3.03.3","Dekke over plan 03",4035,"2027-09-29","2027-10-12",0,"Ikke startet"],["J3","Støpesone","J0-04","J3.04.3","Betongvegger og søyler",4085,"2027-10-13","2027-10-22",0,"Ikke startet"],["J3","Støpesone","J0-05","J3.04.3","Dekke over plan 04",4084,"2027-10-25","2027-11-05",0,"Ikke startet"],["J3","Støpesone","J0-04","J3.04.2","Betongvegger og søyler",3962,"2027-05-24","2027-06-07",0,"Ikke startet"]]</script>
+<script>{
+const D=JSON.parse(document.getElementById('data').textContent);
+const R=D.map(r=>({bygg:r[0],type:r[1],et0:String(r[2]||''),et:String(r[2]||'').split(/,\s*/).filter(Boolean),omr:r[3]||'',akt:r[4]||'',uid:String(r[5]),ps:r[6],pe:r[7],mpct:r[8]??0,mst:r[9]||'Ikke startet'}));
+const BY=Object.fromEntries(R.map(r=>[r.uid,r]));
+const COL={'Ferdig':'var(--ferdig)','Pågår':'var(--pagar)','Pågår - forsinket':'var(--pforsinket)','Forsinket oppstart':'var(--forsinket)','Ikke startet':'var(--ikke)'};
+const KN={S:'Søyle',V:'Vegg',D:'Dekke',F:'Fundament',B:'Bjelke'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const ls={get(k,d){try{const v=localStorage.getItem('fremdriftJ.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('fremdriftJ.'+k,JSON.stringify(v))}catch(e){}}};
+const skey=e=>{const n=e.replace('J0-','');return n[0]==='U'?-parseInt(n.slice(1)):parseInt(n)};
+let STO=[...new Set(R.flatMap(r=>r.et))].sort((a,b)=>skey(a)-skey(b));
+let cur=ls.get('storey',STO.includes('J0-01')?'J0-01':STO[0]),filt='alle',q='',view=ls.get('view','plan'),layer='v',PL=null;
+// stores: regsDb (activity uid -> reg), objDb (object key -> reg), pending ('reg/uid' | 'obj/key' -> reg | null)
+let USER=null,ME=null,RO=false;
+let regsDb=ls.get('regs',{}),objDb=ls.get('objs',{}),pending=ls.get('pending',{}),db=null,live=false,cache=true;
+for(const k of Object.keys(pending))if(!k.includes('/')){pending['reg/'+k]=pending[k];delete pending[k]}
+const okey=gid=>String(gid).replace(/\$/g,'~');
+const regA=uid=>('reg/'+uid) in pending?pending['reg/'+uid]:regsDb[uid]||null;
+const regO=gid=>('obj/'+okey(gid)) in pending?pending['obj/'+okey(gid)]:objDb[okey(gid)]||null;
+const pctOf=g=>g.status==='Ferdig'?100:g.status==='Ikke startet'?0:(g.pct??50);
+let OBJ={},OBU={}; // id -> object (first page), uid -> [ids]
+function effA(r){
+  const a=regA(r.uid),ids=OBU[r.uid]||[],os=ids.map(regO).filter(Boolean);
+  const base=a?{st:a.status,pct:pctOf(a),src:'Reg'}:{st:r.mst,pct:r.mpct,src:'MPP'};
+  if(os.length&&(!a||Math.max(...os.map(x=>x.t||0))>(a.t||0))){
+    const ps=ids.map(i=>{const g=regO(i);return g?pctOf(g):base.pct}),pct=ps.reduce((s,x)=>s+x,0)/ps.length;
+    return{st:pct>=100?'Ferdig':pct<=0?'Ikke startet':'Pågår',pct,src:'Obj',n:os.length,m:ids.length};
+  }
+  return base;
+}
+const eff=effA;
+function effO(o){const g=regO(o.id);if(g)return{st:g.status,pct:pctOf(g),own:true};const r=BY[o.u];if(!r)return{st:null,pct:0};const e=effA(r);
+  const a=regA(r.uid);return a||e.src!=='Obj'?{st:e.st,pct:e.pct}:{st:r.mst,pct:r.mpct}}
+
+function renderStoreys(){
+  $('storeys').innerHTML=STO.map(e=>`<button class="chip" data-e="${esc(e)}" aria-pressed="${e===cur}">${esc(e.replace('J0-',''))}</button>`).join('');
+  const b=$('storeys').querySelector('[aria-pressed=true]');if(b)b.scrollIntoView({inline:'center',block:'nearest'});
+}
+function rowHTML(r){
+  const e=eff(r),g=regA(r.uid)||e.src==='Obj';
+  const title=r.type==='Sjakt'?r.omr.replace(/\s*-\s*plan.*$/i,'')+' · '+r.akt:r.akt;
+  const meta=`Plan ${r.ps||'?'} → ${r.pe||'?'}`+(g?` · MPP ${Math.round(r.mpct)} %`:'')+(e.src==='Obj'?` · ${e.n}/${e.m} objekter`:'');
+  return `<button class="row" data-u="${esc(r.uid)}" style="--c:${COL[e.st]||'var(--ikke)'}"><span class="a">${esc(title)}${g?'<span class="tag ok">kontrollert</span>':''}</span><span class="s">${esc(e.st)}<small>${Math.round(e.pct)} %</small></span><span class="m">${esc(meta)}</span></button>`;
+}
+function render(){
+  const ql=q.toLowerCase();
+  let rows=R.filter(r=>ql?(r.omr+' '+r.akt+' '+r.et.join(' ')).toLowerCase().includes(ql):r.et.includes(cur));
+  if(filt!=='alle')rows=rows.filter(r=>r.type===filt);
+  const cnt={};rows.forEach(r=>{const s=eff(r).st;cnt[s]=(cnt[s]||0)+1});
+  const n=rows.length,done=rows.filter(r=>regA(r.uid)||eff(r).src==='Obj').length;
+  $('sum').innerHTML=`<h2>${ql?'Søk: «'+esc(q)+'»':'Plan '+esc(cur.replace('J0-',''))} · ${n} aktiviteter</h2><div class="bar">${Object.keys(COL).map(k=>cnt[k]?`<i style="width:${cnt[k]/n*100}%;background:${COL[k]}"></i>`:'').join('')}</div><div class="leg">${Object.keys(COL).filter(k=>cnt[k]).map(k=>`<span><b style="background:${COL[k]}"></b>${esc(k)} ${cnt[k]}</span>`).join('')}<span>✔ ${done} kontrollert</span></div>`;
+  const order={'Støpesone':0,'Sjakt':1,'Etasje/fase':2};
+  rows.sort((a,b)=>order[a.type]-order[b.type]||a.omr.localeCompare(b.omr,'no')||(a.ps||'').localeCompare(b.ps||''));
+  let html='',last='';
+  for(const r of rows){const g=r.type==='Sjakt'?'Sjakter':r.type==='Etasje/fase'?'Etasje / fase · '+r.omr:r.omr;if(g!==last){html+=`<div class="grp">${esc(g)}</div>`;last=g}html+=rowHTML(r)}
+  $('list').innerHTML=html||'<div class="empty">Ingen aktiviteter her.</div>';
+  const pv=(view==='plan'||view==='3d')&&!ql,v3=view==='3d';$('list').hidden=pv;$('planV').hidden=!pv;document.querySelector('.filt').hidden=view!=='liste';$('q').hidden=view!=='liste';
+  document.querySelector('.lay:not(#m3ctl)').hidden=v3;$('pbox').hidden=v3;$('phint').hidden=v3;$('m3ctl').hidden=!v3;$('h3').hidden=!v3;$('p3box').hidden=!v3;
+  if(pv&&!v3)drawPlan();if(pv&&v3){if(PL)init3D().then(()=>update3D());updBar()}
+  setSync();
+}
+function setSync(){
+  const np=Object.keys(pending).length,s=$('sync');
+  s.className='sync'+(np||!db||RO?' warn':'');
+  s.textContent=RO?'Kun lesetilgang – be eieren gi deg redigeringstilgang':!db?(live===null?'Ikke koblet til databasen – lagres på telefonen':'Kobler til …'):np?`${np} venter på synk`:cache?'Laster …':'✓ Synket';
+}
+let toastT;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),1800)}
+
+// --- form (edit = {kind:'a',uid} | {kind:'o',ids:[...]})
+let edit=null,fs='Pågår';
+function setSeg(s){fs=s;$('seg').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));$('pctBox').style.display=s==='Pågår'?'':'none'}
+function setPct(v){$('pct').value=v;$('pctO').textContent=v+' %'}
+const histHTML=g=>{const h=g?[g,...(g.hist||[])]:[];return h.length?'<b>Historikk</b>'+h.map(x=>`<div>${esc(x.dato)} · ${esc(x.status)}${x.status==='Pågår'?' '+esc(x.pct)+' %':''}${x.av?' · '+esc(x.av):''}${x.kom?' – '+esc(x.kom):''}</div>`).join(''):''};
+function fillForm(g,fallPct){
+  setSeg(g?g.status:'Pågår');setPct(g&&g.pct!=null&&g.status==='Pågår'?g.pct:(fallPct>0&&fallPct<100?Math.round(fallPct/5)*5:50));
+  $('dato').value=today();$('av').value=ls.get('av','')||(ME&&ME.name)||'';$('kom').value=g?g.kom||'':'';$('bClear').style.display=g?'':'none';
+  $('sheet').classList.add('on');$('seg').querySelector('[aria-pressed=true]').focus();
+}
+function openForm(uid){
+  const r=BY[uid];if(!r)return;edit={kind:'a',uid};const g=regA(uid),e=eff(r);
+  $('sT').textContent=r.type==='Sjakt'?r.omr:r.omr+' – '+r.akt;
+  $('sSub').textContent=(r.type==='Sjakt'?r.akt+' · ':'')+`Plan ${r.ps} → ${r.pe} · MPP: ${r.mst} ${Math.round(r.mpct)} % · ${r.et.map(e=>e.replace('J0-','')).join(', ')}`+(e.src==='Obj'?` · Nå ${Math.round(e.pct)} % summert fra ${e.n} av ${e.m} objekter. En registrering her gjelder hele aktiviteten.`:'');
+  $('bClear').textContent='Fjern registrering (bruk MPP)';
+  $('hist').innerHTML=histHTML(g);fillForm(g,e.pct);
+}
+function openObjForm(ids){
+  ids=ids.filter(i=>OBJ[i]);if(!ids.length)return;edit={kind:'o',ids};
+  const o=OBJ[ids[0]],g=ids.length===1?regO(ids[0]):null;
+  const acts=[...new Set(ids.map(i=>OBJ[i].u))].map(u=>BY[u]);
+  if(ids.length===1){$('sT').textContent=`${KN[o.c]||'Objekt'} ${o.n}`;
+    const r=BY[o.u];$('sSub').textContent=r?`Kontrollområde ${o.z} · Aktivitet: ${r.akt} (UID ${r.uid}) · Plan ${r.ps} → ${r.pe} · Aktivitet nå: ${eff(r).st} ${Math.round(eff(r).pct)} %`:'Ikke koblet til noen aktivitet i MPP';}
+  else{const c={};ids.forEach(i=>{const k=KN[OBJ[i].c]||'Objekt';c[k]=(c[k]||0)+1});$('sT').textContent=`${ids.length} objekter valgt`;
+    $('sSub').textContent=Object.entries(c).map(([k,n])=>`${n} ${k.toLowerCase()}`).join(', ')+' · '+acts.map(r=>r?`${zoneLabel(r)} ${r.akt}`:'ikke koblet').join(' / ');}
+  $('bClear').textContent=ids.length>1?'Fjern registrering på valgte objekter':'Fjern registrering (følg aktiviteten)';
+  $('hist').innerHTML=histHTML(g);const any=ids.map(regO).find(Boolean);fillForm(g||any,effO(o).pct);if(!g&&ids.length>1)$('bClear').style.display=ids.some(regO)?'':'none';
+}
+function closeForm(){$('sheet').classList.remove('on');edit=null}
+function mk(old,extra){const av=$('av').value.trim();ls.set('av',av);
+  const x={...extra,by:(ME&&ME.id)||null,status:fs,pct:fs==='Pågår'?+$('pct').value:fs==='Ferdig'?100:0,dato:$('dato').value||today(),av,kom:$('kom').value.trim(),t:Date.now()};
+  x.hist=old?[{status:old.status,pct:old.pct,dato:old.dato,av:old.av,kom:old.kom},...(old.hist||[])].slice(0,10):[];return x}
+function save(clear){
+  if(!edit)return;
+  if(edit.kind==='a'){const uid=edit.uid;pending['reg/'+uid]=clear?null:mk(regA(uid),{uid:+uid})}
+  else for(const id of edit.ids){const o=OBJ[id];pending['obj/'+okey(id)]=clear?null:mk(regO(id),{gid:id,uid:o.u?+o.u:null,zone:o.z,cls:KN[o.c]||'',navn:o.n})}
+  const n=edit.kind==='o'?edit.ids.length:1;
+  ls.set('pending',pending);closeForm();if(edit===null&&!clear)sel.clear();render();toast(clear?'Registrering fjernet':n>1?`Lagret ${n} objekter`:'Lagret');flush();
+}
+let flushing=false;
+async function flush(){
+  if(!db||flushing)return;flushing=true;
+  try{for(const k of Object.keys(pending)){
+    const v=pending[k],[col,id]=k.split('/');
+    try{if(v===null)await db.doc(k).delete();else await db.doc(k).set(v);
+      if(pending[k]===v){delete pending[k];const store=col==='reg'?regsDb:objDb;if(v===null)delete store[id];else store[id]=v}}
+    catch(e){if(e&&e.code==='invalid_argument'){toast('Du har ikke skrivetilgang – lagret lokalt')}break}
+  }}finally{flushing=false;ls.set('pending',pending);ls.set('regs',regsDb);ls.set('objs',objDb);render()}
+}
+
+// --- export
+const cq=v=>{v=String(v??'');return/[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+function csvA(){
+  const H=['Bygg','Type','Vises på etasje','Område / støpesone','Aktivitet','Aktivitet_UID','Plan start','Plan slutt','MPP %','MPP status','Kontrollert status','Kontrollert %','Kontrolldato','Kontrollert av','Kommentar'];
+  const L=[H.join(';')];
+  for(const r of R){const g=regA(r.uid),e=eff(r);let v=['','','','',''];
+    if(e.src==='Obj'){const os=(OBU[r.uid]||[]).map(regO).filter(Boolean).sort((a,b)=>b.t-a.t);v=[e.st,Math.round(e.pct),os[0].dato,os[0].av,`Summert fra ${e.n} av ${e.m} objekter`+(g?'':'')]}
+    else if(g)v=[g.status,g.pct,g.dato,g.av,g.kom];
+    L.push([r.bygg,r.type,r.et0,r.omr,r.akt,r.uid,r.ps,r.pe,r.mpct,r.mst,...v].map(cq).join(';'))}
+  return '﻿'+L.join('\r\n');
+}
+function csvO(){
+  const H=['GlobalId','Klasse','Navn','Plan','Kontrollområde','Aktivitet_UID','Aktivitet','Kontrollert status','Kontrollert %','Kontrolldato','Kontrollert av','Kommentar'];
+  const L=[H.join(';')];
+  for(const id of Object.keys(OBJ)){const g=regO(id);if(!g)continue;const o=OBJ[id],r=BY[o.u];
+    L.push([id,KN[o.c]||'',o.n,o.st.replace('J0-',''),o.z,o.u,r?r.akt:'',g.status,g.pct,g.dato,g.av,g.kom].map(cq).join(';'))}
+  return '﻿'+L.join('\r\n');
+}
+function doExport(){
+  const na=R.filter(r=>regA(r.uid)||eff(r).src==='Obj').length,no=Object.keys(OBJ).filter(regO).length;
+  $('s2T').textContent='Eksport';
+  $('s2B').innerHTML=`<p class="sub">${na} aktiviteter og ${no} objekter er registrert. Aktivitetsfilen har kolonnene fra kontrolldokumentet (objektregistreringer er summert opp). Objektfilen har én rad per registrert objekt med GlobalId, og brukes til å fargelegge enkeltobjekter i IFC.</p>
+  <div class="acts"><button class="save" data-x="a">Aktiviteter (.csv)</button><button class="save" data-x="o">Objekter (.csv)</button></div><div class="acts"><button class="ghost" data-x="ca">Kopier aktiviteter</button><button class="ghost" data-x="co">Kopier objekter</button></div>
+  <p class="note">Last ned begge filene og legg dem i prosjektet hos Claude for å oppdatere kontrolldokumentet og IFC-modellen.</p>`;
+  $('sheet2').classList.add('on');
+}
+$('s2B').addEventListener('click',async e=>{const b=e.target.closest('[data-x]');if(!b)return;const x=b.dataset.x,data=x.endsWith('a')?csvA():csvO(),name=`Bygg_J_${x.endsWith('a')?'aktiviteter':'objekter'}_${today()}.csv`;
+  if(x[0]==='c'){try{await navigator.clipboard.writeText(data.slice(1));toast('Kopiert')}catch(err){toast('Kopiering ble avvist')}return}
+  try{const dl=await claude.use('downloads');if(!dl)throw 0;await dl.save({filename:name,data});toast('Eksportert')}catch(err){toast('Nedlasting ikke tilgjengelig – bruk Kopier')}});
+function showMine(){
+  const list=R.filter(r=>regA(r.uid)||eff(r).src==='Obj').sort((a,b)=>(regA(b.uid)?.t||0)-(regA(a.uid)?.t||0));
+  const objs=Object.keys(OBJ).filter(regO).sort((a,b)=>regO(b).t-regO(a).t).slice(0,60);
+  $('s2T').textContent=`Logg – alle registreringer`;
+  $('s2B').innerHTML=(list.length?`<div class="grp">Aktiviteter (${list.length})</div>`+list.map(rowHTML).join(''):'<p class="empty">Ingen registreringer ennå.</p>')+
+    (objs.length?`<div class="grp">Siste objekter</div>`+objs.map(id=>{const o=OBJ[id],g=regO(id);return `<button class="row" data-o="${esc(id)}" style="--c:${COL[g.status]}"><span class="a">${esc((KN[o.c]||'')+' '+o.n)}</span><span class="s">${esc(g.status)}<small>${esc(g.pct)} %</small></span><span class="m">${esc(o.z)} · plan ${esc(o.st.replace('J0-',''))} · ${esc(g.dato)}${g.av?' · '+esc(g.av):''}</span></button>`}).join(''):'');
+  $('sheet2').classList.add('on');
+}
+
+// --- plan
+let vb=null,fitVB=null,sel=new Set(),lastU=null;
+const zoneLabel=r=>{if(r.type==='Sjakt')return r.omr.replace(/^Sjakt\s*/,'').replace(/\s*-\s*plan.*$/i,'');const m=r.omr.match(/^(J\d\.[\w.]+(?:\s*-\s*Del\s*\d)?)/);return m?m[1].replace(/\s+/g,''):r.akt.slice(0,18)};
+const inLayer=o=>layer==='d'?o.c==='D':o.c!=='D';
+function fit(){const P=PL&&PL.pages[cur];if(!P)return;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const o of P)for(const n of o.g.match(/-?[\d.]+ -?[\d.]+/g)||[]){const[x,y]=n.split(' ').map(Number);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+  const m=3;fitVB=[x0-m,y0-m,x1-x0+2*m,y1-y0+2*m];const b=$('pbox'),ar=b.clientWidth/Math.max(b.clientHeight,1);let[x,y,w,h]=fitVB;if(w/h<ar){const nw=h*ar;x-=(nw-w)/2;w=nw}else{const nh=w/ar;y-=(nh-h)/2;h=nh}vb=[x,y,w,h]}
+function applyVB(){const svg=$('svg');if(!vb)return;svg.setAttribute('viewBox',vb.join(' '));const k=vb[2]/Math.max($('pbox').clientWidth,1);svg.style.setProperty('--sw',(2.5*k)+'px');
+  const showNames=vb[2]<30;svg.querySelectorAll('.lbl').forEach(t=>{const nm=t.classList.contains('on');t.style.display=nm&&!showNames?'none':'';t.setAttribute('font-size',((nm?10:13)*k).toFixed(3));t.setAttribute('stroke-width',(3*k).toFixed(3))})}
+let drawnKey='';
+function drawPlan(){
+  const svg=$('svg');
+  if(!PL){svg.innerHTML=`<text x="50%" y="50%" text-anchor="middle" fill="currentColor" font-size="15">${PL===false?'Fant ikke plantegningen':'Laster plantegning …'}</text>`;svg.removeAttribute('viewBox');return}
+  const P=PL.pages[cur]||[];
+  if(drawnKey!==cur){fit();drawnKey=cur;sel.clear()}
+  if(!P.length){svg.innerHTML='<text x="50%" y="50%" text-anchor="middle" fill="currentColor" font-size="15">Ingen objekter i modellen på dette planet</text>';svg.removeAttribute('viewBox');updBar();return}
+  let bg='',fg='',lab='';const zc={};
+  for(const o of P){if(inLayer(o))continue;bg+=`<path class="${layer==='d'?'wall-bg':'bg'}" d="${o.g}"/>`}
+  for(const o of P){if(!inLayer(o))continue;const e=effO(o),c=e.st?COL[e.st]||'var(--ikke)':'#e6ebfa',s=sel.has(o.id);
+    fg+=`<path class="obj${s?' s':''}${e.own?' own':''}" data-id="${esc(o.id)}" d="${o.g}" fill="${c}" fill-rule="evenodd"/>`;
+    if(o.u){const z=zc[o.u]||(zc[o.u]={x:0,y:0,n:0});z.x+=o.p[0];z.y+=o.p[1];z.n++}
+    if(o.c==='S'||layer==='d')lab+=`<text class="lbl on" x="${o.p[0]}" y="${o.p[1]}">${esc(o.n)}</text>`}
+  for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;lab+=`<text class="lbl" x="${(z.x/z.n).toFixed(1)}" y="${(z.y/z.n).toFixed(1)}">${esc(zoneLabel(r))}</text>`}
+  svg.innerHTML=bg+fg+lab;applyVB();updBar();
+}
+function updBar(){const n=sel.size;if(RO){$('selN').textContent='Kun lesetilgang';$('bReg').disabled=true;$('bClr').disabled=!n;$('bZone').disabled=!lastU;return}$('selN').textContent=n?`${n} valgt`:'Trykk på objekter for å velge dem';$('bReg').disabled=!n;$('bClr').disabled=!n;$('bZone').disabled=!lastU;
+  $('bZone').textContent=lastU&&BY[lastU]?`Velg hele ${zoneLabel(BY[lastU])}`:'Velg hele sonen'}
+function pick(cx,cy){
+  const svg=$('svg'),els=document.elementsFromPoint(cx,cy).filter(x=>x.classList&&x.classList.contains('obj'));if(!els.length)return null;
+  const m=svg.getScreenCTM();if(!m)return els[0].dataset.id;const p=new DOMPoint(cx,cy).matrixTransform(m.inverse());
+  const inF=els.filter(x=>{try{return x.isPointInFill(p)}catch(e){return false}});
+  const cand=(inF.length?inF:els).map(x=>OBJ[x.dataset.id]).filter(Boolean);
+  cand.sort((a,b)=>inF.length?a.a-b.a:Math.hypot(a.p[0]-p.x,a.p[1]-p.y)-Math.hypot(b.p[0]-p.x,b.p[1]-p.y));
+  return cand[0]?.id||null}
+{ // pan / pinch / tap
+  const box=$('pbox'),pts=new Map();let start=null,moved=false;
+  const toSvg=(cx,cy)=>{const r=box.getBoundingClientRect();return[vb[0]+(cx-r.left)/r.width*vb[2],vb[1]+(cy-r.top)/r.height*vb[3]]};
+  const zoomAt=(f,cx,cy)=>{if(!vb)return;const[px,py]=toSvg(cx,cy);const w=Math.min(Math.max(vb[2]*f,4),fitVB?fitVB[2]*3:1e4),k=w/vb[2];vb=[px-(px-vb[0])*k,py-(py-vb[1])*k,w,vb[3]*k];applyVB()};
+  box.addEventListener('pointerdown',e=>{if(e.target.closest('.zb'))return;if(e.isPrimary)pts.clear();pts.set(e.pointerId,[e.clientX,e.clientY]);moved=false;start={vb:vb&&[...vb],pts:new Map(pts)}});
+  box.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!vb||!start||!start.vb)return;pts.set(e.pointerId,[e.clientX,e.clientY]);const r=box.getBoundingClientRect(),k=start.vb[2]/r.width;
+    const ids=[...pts.keys()];
+    if(ids.length===1){const[sx,sy]=start.pts.get(ids[0])||[e.clientX,e.clientY];const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.hypot(dx,dy)>8)moved=true;if(moved){vb=[start.vb[0]-dx*k,start.vb[1]-dy*k,start.vb[2],start.vb[3]];applyVB()}}
+    else if(ids.length>=2&&start.pts.size>=2){moved=true;const[a,b]=ids.slice(0,2).map(i=>pts.get(i)),[a0,b0]=ids.slice(0,2).map(i=>start.pts.get(i));if(!a0||!b0)return;const d0=Math.hypot(a0[0]-b0[0],a0[1]-b0[1]),d1=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d0<10||d1<10)return;
+      const f=d0/d1,mx=(a0[0]+b0[0])/2,my=(a0[1]+b0[1])/2,nx=(a[0]+b[0])/2,ny=(a[1]+b[1])/2;
+      const w=Math.min(Math.max(start.vb[2]*f,4),fitVB[2]*3),kk=w/start.vb[2];const px=start.vb[0]+(mx-r.left)*k,py=start.vb[1]+(my-r.top)*k;vb=[px-(px-start.vb[0])*kk-(nx-mx)*k*kk,py-(py-start.vb[1])*kk-(ny-my)*k*kk,w,start.vb[3]*kk];applyVB()}});
+  const end=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
+    if(!moved&&e.type==='pointerup'&&pts.size===0){const id=pick(e.clientX,e.clientY);if(id){if(sel.has(id))sel.delete(id);else sel.add(id);lastU=OBJ[id].u||lastU;
+      const el=[...$('svg').querySelectorAll('.obj')].find(x=>x.dataset.id===id);if(el)el.classList.toggle('s',sel.has(id));updBar()}}
+    start=pts.size&&vb?{vb:[...vb],pts:new Map(pts)}:null};
+  box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);box.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')end(e)});
+  box.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY>0?1.15:1/1.15,e.clientX,e.clientY)},{passive:false});
+  $('zIn').onclick=()=>{const r=box.getBoundingClientRect();zoomAt(1/1.5,r.left+r.width/2,r.top+r.height/2)};
+  $('zOut').onclick=()=>{const r=box.getBoundingClientRect();zoomAt(1.5,r.left+r.width/2,r.top+r.height/2)};
+  $('zAll').onclick=()=>{fit();applyVB()};
+  const ro=new ResizeObserver(()=>{if(PL&&view==='plan'&&!vb){fit();applyVB()}});ro.observe(box);
+}
+$('bReg').onclick=()=>openObjForm([...sel]);
+$('bClr').onclick=()=>{sel.clear();redrawSel()};
+$('bZone').onclick=()=>{if(!lastU||!PL)return;if(view==='3d'){for(const o of Object.values(OBJ))if(o.u===lastU&&vis3(o))sel.add(o.id)}else for(const o of PL.pages[cur]||[])if(o.u===lastU&&inLayer(o))sel.add(o.id);redrawSel()};
+function redrawSel(){if(view==='3d'){update3D();updBar()}else drawPlan()}
+document.querySelector('.lay:not(#m3ctl)').onclick=e=>{const b=e.target.closest('[data-l]');if(!b)return;layer=b.dataset.l;sel.clear();lastU=null;document.querySelectorAll('.lay:not(#m3ctl) button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawPlan()};
+document.querySelector('.vt').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;view=b.dataset.v;ls.set('view',view);document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};
+document.querySelectorAll('.vt button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===view));
+fetch('plan.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  if(!j||typeof j.pages!=='object')throw 0;PL=j;
+  for(const[st,P]of Object.entries(j.pages))for(const o of P){o.id=String(o.id);o.u=String(o.u||'');o.st=st;if(!OBJ[o.id]){OBJ[o.id]=o;if(o.u)(OBU[o.u]||(OBU[o.u]=[])).push(o.id)}}
+  for(const r of R){const s2=j.uidStoreys[r.uid];if(Array.isArray(s2)&&s2.length)r.et=s2.map(String)}
+  STO=[...new Set(R.flatMap(r=>r.et))].sort((a,b)=>skey(a)-skey(b));if(!STO.includes(cur))cur=STO[0];
+  renderStoreys();render();
+}).catch(()=>{PL=false;render()});
+
+// --- 3D
+const HEX={'Ferdig':0x33a854,'Pågår':0xffcc1a,'Pågår - forsinket':0xf2801a,'Forsinket oppstart':0xd92626,'Ikke startet':0xb3b8bf};
+let T3=null,m3mode=ls.get('m3b','kun'),hideD=false;
+const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+const vis3=o=>{if(!o)return false;if(hideD&&o.c==='D')return false;if(!o.st)return m3mode!=='kun';return m3mode==='kun'?o.st===cur:skey(o.st)<=skey(cur)};
+function m3msg(t){const e=$('m3msg');e.textContent=t||'';e.hidden=!t}
+async function init3D(){
+  if(T3)return T3.ready;T3={};
+  T3.ready=(async()=>{
+    m3msg('Laster 3D-visning …');
+    if(!window.THREE)await loadScript('three.min.js');
+    const res=await fetch('mesh.json');if(!res.ok)throw 0;const total=+res.headers.get('content-length')||0;let txt;
+    if(res.body&&res.body.getReader){const rd=res.body.getReader(),parts=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;m3msg(`Laster modell … ${(n/1e6).toFixed(1)} MB`+(total?` av ${(total/1e6).toFixed(1)} MB`:''))}
+      const u=new Uint8Array(n);let o=0;for(const p of parts){u.set(p,o);o+=p.length}txt=new TextDecoder().decode(u)}else txt=await res.text();
+    const meta=JSON.parse(txt);const bin=atob(meta.b64);delete meta.b64;const u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);const buf=u8.buffer;
+    const src=new Float32Array(buf,0,meta.nv*3),pos=new Float32Array(meta.nv*3);
+    for(let i=0;i<meta.nv;i++){pos[3*i]=src[3*i];pos[3*i+1]=src[3*i+2];pos[3*i+2]=-src[3*i+1]}
+    T3.pos=pos;T3.idx=new Uint32Array(buf,meta.nv*12,meta.ni);T3.objs=meta.objs.map(o=>({...o,id:String(o.id)}));
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+    T3.col=new Float32Array(meta.nv*3);geo.setAttribute('color',new THREE.BufferAttribute(T3.col,3));
+    const mat=new THREE.MeshPhongMaterial({vertexColors:true,flatShading:true,shininess:0,side:THREE.DoubleSide});
+    const mesh=new THREE.Mesh(geo,mat);
+    const scene=new THREE.Scene();scene.add(mesh);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x8a8a80,0.75));const dl=new THREE.DirectionalLight(0xffffff,0.55);dl.position.set(0.6,1,0.35);scene.add(dl);
+    const cv=$('c3'),renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+    const cam=new THREE.PerspectiveCamera(40,1,0.5,2000);
+    Object.assign(T3,{geo,mesh,scene,renderer,cam,tgt:new THREE.Vector3(),th:-0.7,ph:0.95,dist:120,key:''});
+    const size=()=>{const b=$('p3box');renderer.setSize(b.clientWidth,b.clientHeight,false);cam.aspect=b.clientWidth/Math.max(b.clientHeight,1);cam.updateProjectionMatrix();draw3()};
+    T3.size=size;new ResizeObserver(size).observe($('p3box'));
+    controls3();m3msg('');size();T3.ok=true;update3D(true);
+  })().catch(e=>{m3msg('3D-visning er ikke tilgjengelig på denne enheten. Bruk plantegningen.');T3.fail=true});
+  return T3.ready;
+}
+function draw3(){if(!T3||!T3.renderer)return;cancelAnimationFrame(T3.raf);T3.raf=requestAnimationFrame(()=>{const{cam,tgt,th,ph,dist}=T3;
+  cam.position.set(tgt.x+dist*Math.sin(ph)*Math.sin(th),tgt.y+dist*Math.cos(ph),tgt.z+dist*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt);T3.renderer.render(T3.scene,cam)})}
+function fit3(){const b=new THREE.Box3(),v=new THREE.Vector3(),P=T3.pos;for(const k of T3.keep||[]){const o=T3.objs[k];for(let i=o.v0;i<o.v0+o.nv;i++)b.expandByPoint(v.set(P[3*i],P[3*i+1],P[3*i+2]))}if(b.isEmpty())return;const c=new THREE.Vector3();b.getCenter(c);T3.tgt.copy(c);T3.dist=b.getSize(new THREE.Vector3()).length()*0.95+10}
+function update3D(refit){
+  if(!T3||!T3.ok)return;
+  const key=[cur,m3mode,hideD].join('|');
+  if(key!==T3.key){T3.key=key;let n=0;const keep=[];
+    for(let k=0;k<T3.objs.length;k++){const o=T3.objs[k];if(vis3(OBJ[o.id])){keep.push(k);n+=o.ni}}
+    const ix=new Uint32Array(n),tri=new Int32Array(n/3);let p=0;
+    for(const k of keep){const o=T3.objs[k];ix.set(T3.idx.subarray(o.i0,o.i0+o.ni),p);tri.fill(k,p/3,(p+o.ni)/3);p+=o.ni}
+    T3.geo.setIndex(new THREE.BufferAttribute(ix,1));T3.tri=tri;T3.keep=keep;T3.geo.computeBoundingBox();T3.geo.computeBoundingSphere();refit=true}
+  const c=new THREE.Color();
+  for(const o of T3.objs){const ob=OBJ[o.id];let h=0xe6ebfa;if(ob){const e=effO(ob);if(e.st)h=HEX[e.st]??0xb3b8bf}if(sel.has(o.id))h=0x1d6fe0;c.setHex(h);
+    if(ob&&regO(o.id)&&!sel.has(o.id))c.multiplyScalar(0.82);
+    for(let v=o.v0;v<o.v0+o.nv;v++){T3.col[3*v]=c.r;T3.col[3*v+1]=c.g;T3.col[3*v+2]=c.b}}
+  T3.geo.attributes.color.needsUpdate=true;if(refit)fit3();draw3();
+}
+function controls3(){
+  const cv=$('c3'),pts=new Map();let st=null,moved=false,t0=0;
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture?.(e.pointerId);if(e.isPrimary)pts.clear();pts.set(e.pointerId,[e.clientX,e.clientY]);moved=false;t0=Date.now();st={th:T3.th,ph:T3.ph,dist:T3.dist,tgt:T3.tgt.clone(),pts:new Map(pts),btn:e.button,shift:e.shiftKey}});
+  cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!st)return;pts.set(e.pointerId,[e.clientX,e.clientY]);const ids=[...pts.keys()];
+    if(ids.length===1){const[sx,sy]=st.pts.get(ids[0])||[e.clientX,e.clientY],dx=e.clientX-sx,dy=e.clientY-sy;if(Math.hypot(dx,dy)>8)moved=true;if(!moved)return;
+      if(st.btn===2||st.shift)pan3(st,dx,dy);else{T3.th=st.th-dx*0.008;T3.ph=Math.min(Math.max(st.ph-dy*0.008,0.05),1.55);draw3()}}
+    else if(ids.length>=2&&st.pts.size>=2){moved=true;const[a,b]=ids.slice(0,2).map(i=>pts.get(i)),[a0,b0]=ids.slice(0,2).map(i=>st.pts.get(i));if(!a0||!b0)return;
+      const d0=Math.hypot(a0[0]-b0[0],a0[1]-b0[1]),d1=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d0<10||d1<10)return;T3.dist=Math.min(Math.max(st.dist*d0/d1,3),800);
+      pan3(st,(a[0]+b[0]-a0[0]-b0[0])/2,(a[1]+b[1]-a0[1]-b0[1])/2,true)}});
+  const end=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
+    if(!moved&&e.type==='pointerup'&&pts.size===0&&Date.now()-t0<600)pick3(e.clientX,e.clientY);
+    st=pts.size?{th:T3.th,ph:T3.ph,dist:T3.dist,tgt:T3.tgt.clone(),pts:new Map(pts),btn:0}:null};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  cv.addEventListener('contextmenu',e=>e.preventDefault());
+  cv.addEventListener('wheel',e=>{e.preventDefault();T3.dist=Math.min(Math.max(T3.dist*(e.deltaY>0?1.12:1/1.12),3),800);draw3()},{passive:false});
+}
+function pan3(st,dx,dy,keepDist){const h=$('p3box').clientHeight||1,k=2*T3.dist*Math.tan(T3.cam.fov*Math.PI/360)/h;
+  const right=new THREE.Vector3(Math.cos(T3.th),0,-Math.sin(T3.th)),fwd=new THREE.Vector3(Math.sin(T3.th),0,Math.cos(T3.th));
+  T3.tgt.copy(st.tgt).addScaledVector(right,-dx*k).addScaledVector(fwd,-dy*k);if(!keepDist)T3.dist=st.dist;draw3()}
+function pick3(cx,cy){const r=$('c3').getBoundingClientRect(),ray=new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((cx-r.left)/r.width*2-1,-((cy-r.top)/r.height)*2+1),T3.cam);
+  const h=ray.intersectObject(T3.mesh,false)[0];if(!h||h.faceIndex==null)return;const o=T3.objs[T3.tri[h.faceIndex]];if(!o||!OBJ[o.id])return;
+  if(sel.has(o.id))sel.delete(o.id);else sel.add(o.id);lastU=OBJ[o.id].u||lastU;update3D();updBar()}
+
+$('m3ctl').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;if(m==='d')hideD=!hideD;else{m3mode=m;ls.set('m3b',m)}m3btns();update3D()};
+function m3btns(){$('m3ctl').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.m==='d'?hideD:x.dataset.m===m3mode)))}m3btns();
+$('r3').onclick=()=>{if(T3&&T3.ok){fit3();T3.th=-0.7;T3.ph=0.95;draw3()}};$('t3').onclick=()=>{if(T3&&T3.ok){fit3();T3.ph=0.06;T3.th=0;draw3()}};
+// --- events
+$('storeys').onclick=e=>{const b=e.target.closest('[data-e]');if(!b)return;cur=b.dataset.e;if(view==='3d')sel.clear();ls.set('storey',cur);q='';$('q').value='';lastU=null;renderStoreys();render()};
+document.querySelector('.filt').onclick=e=>{const b=e.target.closest('[data-f]');if(!b)return;filt=b.dataset.f;document.querySelectorAll('.filt button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};
+$('q').oninput=e=>{q=e.target.value.trim();render()};
+$('list').onclick=e=>{const b=e.target.closest('[data-u]');if(b)openForm(b.dataset.u)};
+$('s2B').addEventListener('click',e=>{const b=e.target.closest('[data-u],[data-o]');if(!b)return;$('sheet2').classList.remove('on');if(b.dataset.u)openForm(b.dataset.u);else openObjForm([b.dataset.o])});
+$('seg').onclick=e=>{const b=e.target.closest('[data-s]');if(b)setSeg(b.dataset.s)};
+$('pct').oninput=e=>setPct(e.target.value);
+document.querySelector('.quick').onclick=e=>{const b=e.target.closest('[data-p]');if(b)setPct(b.dataset.p)};
+$('bSave').onclick=()=>{const o=edit&&edit.kind==='o';save(false);if(o){sel.clear();redrawSel()}};
+$('bClear').onclick=()=>{const o=edit&&edit.kind==='o';save(true);if(o){sel.clear();redrawSel()}};
+$('bCancel').onclick=closeForm;
+$('b2Close').onclick=()=>$('sheet2').classList.remove('on');
+$('bExp').onclick=doExport;$('bMine').onclick=showMine;
+for(const s of ['sheet','sheet2'])$(s).addEventListener('click',e=>{if(e.target.id===s){$(s).classList.remove('on');if(s==='sheet')edit=null}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeForm();$('sheet2').classList.remove('on')}});
+addEventListener('online',flush);
+setInterval(()=>{if(Object.keys(pending).length)flush()},30000);
+
+renderStoreys();render();
+
+// --- user
+claude.use('user').then(async u=>{if(!u)return;USER=u;try{ME=await u.me();const w=await u.can('data.write');if(w===false){RO=true;$('bSave').disabled=true;setSync();updBar()}}catch(e){}});
+// --- db
+const loadT=setTimeout(()=>{if(cache){$('sync').textContent='Ingen kontakt – lagres lokalt';$('sync').className='sync warn'}},10000);
+claude.use('db').then(d=>{
+  if(!d){live=null;clearTimeout(loadT);setSync();return}
+  db=d;setSync();let got={reg:false,obj:false};
+  const sub=(col,setter)=>db.collection(col).onSnapshot(s=>{
+    const m={};s.docs.forEach(x=>{const v=x.data();if(v&&v.status)m[x.id]=v});setter(m);
+    if(!s.metadata.fromCache){got[col]=true;ls.set(col==='reg'?'regs':'objs',m)}cache=!(got.reg&&got.obj);if(!cache)clearTimeout(loadT);
+    render();if(!cache)flush();
+  },err=>{clearTimeout(loadT);cache=false;$('sync').textContent='Synk stoppet – lagres lokalt';$('sync').className='sync warn'});
+  sub('reg',m=>{regsDb=m});sub('obj',m=>{objDb=m});
+}).catch(()=>{live=null;setSync()});
+}
+</script>
+</body></html>
