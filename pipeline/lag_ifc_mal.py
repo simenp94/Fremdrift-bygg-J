@@ -83,7 +83,8 @@ if it.initialize():
             g = unary_union(tris).buffer(0).simplify(0.002)
             polys = [p for p in getattr(g, 'geoms', [g]) if p.geom_type == 'Polygon' and p.area > 1e-3]
             r = lambda cs: [[round(x * msc, 1), round(y * msc, 1)] for x, y in list(cs)[:-1]]
-            slabs[f.by_id(sh.id).GlobalId] = {'z0': round(float(v[:, 2].min()) * msc, 1), 'z1': round(float(v[:, 2].max()) * msc, 1),
+            se = f.by_id(sh.id); cn = ue.get_container(se)
+            slabs[se.GlobalId] = {'st': cn.id() if cn else None, 'z0': round(float(v[:, 2].min()) * msc, 1), 'z1': round(float(v[:, 2].max()) * msc, 1),
                 'p': [[r(p.exterior.coords)] + [r(h.coords) for h in p.interiors if Polygon(h).area > 0.01] for p in polys]}
         if not it.next(): break
 

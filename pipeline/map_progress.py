@@ -452,22 +452,17 @@ if SPLIT:
             for so in solids: f.createIfcStyledItem(so, [styles.get(kat, styles['Ikke startet - på plan'])], None)
             shp = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(body, 'Body', 'SweptSolid', solids)])
             pl = f.createIfcLocalPlacement(None, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, 0.0)), None, None))
-            part = f.createIfcBuildingElementPart(ifcopenshell.guid.new(), own, f'{e.Name} del {n}', 'Del av dekke, delt med støpeskjøt i fremdriftsappen', None, pl, shp, None, None)
-            ifcopenshell.api.run('aggregate.assign_object', f, products=[part], relating_object=e)
+            part = f.createIfcSlab(ifcopenshell.guid.new(), own, f'{e.Name} del {n}', f'Del av dekke {e.Name}, delt med støpeskjøt i fremdriftsappen', None, pl, shp, None, e.PredefinedType)
+            cn = ue2.get_container(e)
+            if cn: ifcopenshell.api.run('spatial.assign_container', f, products=[part], relating_structure=cn)
             ps2 = ifcopenshell.api.run('pset.add_pset', f, product=part, name='Fremdrift_MSProject')
             keep = {k: v for k, v in pv.items() if k in ('Aktivitet_UID', 'Aktivitet', 'Overordnet', 'Plan_start', 'Plan_slutt', 'Støpesone_IFC', 'Statusdato', 'Kildefil', 'Plan_visualisering')}
             ifcopenshell.api.run('pset.edit_pset', f, pset=ps2, properties={**keep, 'Status': kat, 'Del': n, 'Dekke_GlobalId': e.GlobalId,
                 'Fullført_prosent': float(pv.get(f'Del{n}_prosent') or 0), 'Andel_av_dekket_prosent': float(pv.get(f'Del{n}_andel') or 0),
                 'Kontrolldato': r.get('Kontrolldato') or '', 'Kontrollert_av': r.get('Kontrollert av') or '', 'Statuskilde': 'Objektregistrering (del)'})
             nparts += 1
-        # selve dekket vises gjennomsiktig så delenes farger synes
-        for rp in (e.Representation.Representations if e.Representation else []):
-            if rp.RepresentationIdentifier != 'Body': continue
-            items = list(rp.Items)
-            for i, it in enumerate(items):
-                if it.is_a('IfcMappedItem'): items[i] = f.createIfcMappedItem(styled_map(it.MappingSource, 'Delt dekke'), it.MappingTarget)
-                else: restyle_item(it, styles['Delt dekke'])
-            rp.Items = items
+        # delene er egne dekker; det opprinnelige dekket beholder egenskapene, men mister geometrien så delene kan velges hver for seg
+        e.Representation = None
     print('delte dekker:', len(SPLIT), 'deler:', nparts)
 f.write(IFC_OUT)
 

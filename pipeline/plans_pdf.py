@@ -13,10 +13,14 @@ COLORS = {'Ferdig - forsinket':'#1f8a80', 'Ferdig - på plan':'#33a854', 'Pågå
           'Ikke startet - forsinket':'#d92626', 'Ikke startet - på plan':'#b3b8bf', 'Ikke koblet':'#e6ebfa'}
 ORDER = list(COLORS)
 f = ifcopenshell.open(sys.argv[1])
-info = {}
+info = {}; delr = {}   # dekke-id -> deler (delte dekker tegnes via dekket; dekket har ingen egen geometri)
 for e in f.by_type('IfcElement'):
-    if e.is_a('IfcBuildingElementPart'): continue   # deler av delte dekker tegnes via dekket
+    if e.is_a('IfcBuildingElementPart'): continue
     ps = ue.get_psets(e).get('Fremdrift_MSProject')
+    if ps and ps.get('Dekke_GlobalId'):
+        try: delr.setdefault(f.by_guid(ps['Dekke_GlobalId']).id(), []).append(e)
+        except RuntimeError: pass
+        continue
     if ps:
         st = ue.get_container(e); pv = ps.get('Plan_visualisering')
         if st and pv and not (st.Name or '').endswith('-' + pv):   # shafts shown on the plan given by their støpesone code
@@ -26,7 +30,7 @@ for e in f.by_type('IfcElement'):
             if st in lst and lst.index(st) > 0: st = lst[lst.index(st) - 1]
         info[e.id()] = (e, ps, st)
 s = ifcopenshell.geom.settings(); s.set('use-world-coords', True)
-it = ifcopenshell.geom.iterator(s, f, multiprocessing.cpu_count(), include=[x[0] for x in info.values()])
+it = ifcopenshell.geom.iterator(s, f, multiprocessing.cpu_count(), include=[x[0] for x in info.values() if x[0].Representation] + [q for L in delr.values() for q in L])
 foot = {}
 if it.initialize():
     while True:
@@ -36,6 +40,9 @@ if it.initialize():
         tris = [t for t in tris if t.area > 1e-6]
         if tris: foot[sh.id] = (unary_union(tris).buffer(0), v[:,2].min(), v[:,2].max())
         if not it.next(): break
+for sid, L in delr.items():
+    gs_ = [foot.pop(q.id()) for q in L if q.id() in foot]
+    if gs_ and sid not in foot: foot[sid] = (unary_union([g for g, _, _ in gs_]).buffer(0), min(a for _, a, _ in gs_), max(b for _, _, b in gs_))
 # rotate 90° CCW so the plan matches AF's sonekart (J1 left, J4 right)
 foot = {k: (affinity.rotate(g, 90, origin=(0, 0)), a, b) for k, (g, a, b) in foot.items()}
 print('footprints', len(foot))
