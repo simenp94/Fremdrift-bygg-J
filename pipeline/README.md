@@ -19,3 +19,5 @@ Sjakter: aktivitet «Plan N til N+1» vises med plan N (dekke over N). Plan 06+:
 Mobilapp (app/): `lag_plan_json.py fremdrift.ifc kobling.csv plan.json` lager plantegningene appen bruker.
 `importer_registreringer.py aktiviteter.csv kontroll.xlsx` fører appens aktivitetsregistreringer (inkl. summerte objektregistreringer) inn i kontrolldokumentet.
 `lag_mesh.py fremdrift.ifc kobling.csv utmappe` lager 3D-geometrien (mesh.json lages ved å legge mesh.bin base64-kodet inn i feltet b64).
+
+IFC-eksport i appen: `lag_ifc_mal.py modell.ifc site/ifc_mal.json` lager malen appen fyller inn (farger, Fremdrift_MSProject, delte dekker som IfcBuildingElementPart). Kjøres på nytt ved ny modell. CSV-eksporten er fjernet fra appen (2026-12-09).
