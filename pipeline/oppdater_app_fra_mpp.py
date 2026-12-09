@@ -35,12 +35,16 @@ for r in (data if T else []):
     t = T.get(int(r[5]))
     if not t: missing.append(r[5]); continue
     r[6], r[7], r[8], r[9] = (t['start'] or '')[:10], (t['finish'] or '')[:10], round(t['pct'], 1), status_of(t, latest)
-hist = {'dates': dates, 'latest': latest, 'f': {}}
+old_ref = json.loads(old.group(1)).get('ref') if old else None
+REF = old_ref or min(dates)   # referanseplan for forsinket / på plan (Rev.5 17.09 som standard)
+hist = {'dates': dates, 'latest': latest, 'ref': REF, 'f': {}}
 for sd in dates:
     if sd not in F:
         hist['f'][sd] = oldf[sd]; continue
     T2 = F[sd]['T']
-    hist['f'][sd] = {str(u): [round(T2[u]['pct'], 1), status_of(T2[u], sd)] for u in uids if u in T2}
+    d10 = lambda v: (v or '')[:10]
+    # [prosent, MPP-status, start, slutt, faktisk slutt] per aktivitet; datoene brukes til forsinket / på plan i appen
+    hist['f'][sd] = {str(u): [round(T2[u]['pct'], 1), status_of(T2[u], sd), d10(T2[u]['start']), d10(T2[u]['finish']), d10(T2[u]['afinish'])] for u in uids if u in T2}
 s = s[:m.start(2)] + json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c') + s[m.end(2):]
 blob = json.dumps(hist, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
 if 'id="fronts"' in s:
