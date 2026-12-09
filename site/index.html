@@ -362,6 +362,12 @@ function showMine(){
   $('sheet2').classList.add('on');
 }
 
+// Støpedato for en sone: faktisk dato når den er ferdig (registrering), ellers planlagt slutt fra MPP
+const dm=d=>d&&d.length>=10?d.slice(8,10)+'.'+d.slice(5,7):'';
+// sonens dekkeaktivitet («Dekke over plan xx») gir støpedatoen, også når sonen vises via vegg-/søyleaktiviteten
+function slabAct(r){if(r.type==='Sjakt'||/dekke over/i.test(r.akt))return r;const z=zoneLabel(r),c=R.filter(x=>x!==r&&x.type===r.type&&/dekke over/i.test(x.akt)&&zoneLabel(x)===z);return c.find(x=>x.et.includes(cur))||c[0]||r}
+function castDate(r0){if(r0.type!=='Støpesone')return'';const r=slabAct(r0),e=eff(r);if(e.st==='Ferdig'&&!hd){let d='';if(e.src==='Reg')d=regA(r.uid)?.dato||'';else if(e.src==='Obj')d=(OBU[r.uid]||[]).map(regO).filter(Boolean).map(g=>g.dato||'').sort().pop()||'';return d?'Støpt '+dm(d):(r.pe?'Ferdig '+dm(r.pe):'Ferdig')}
+  return r.pe?'Støp '+dm(r.pe):''}
 // --- PDF: statusplan per etasje (samme oppsett som skriptets PDF), laget i nettleseren uten biblioteker
 function pdfPlans(){
   const W=1190.55,H=841.89,WA={'æ':230,'ø':248,'å':229,'Æ':198,'Ø':216,'Å':197,'é':233,'è':232,'ö':246,'ä':228,'ü':252,'Ö':214,'Ä':196,'Ü':220,'–':150,'—':151,'·':183,'«':171,'»':187,'…':133,'°':176,'’':146,'²':178};
@@ -390,8 +396,9 @@ function pdfPlans(){
         nc.joints.forEach(jn=>{c+='q '+pth(o.g).trim()+' W* n '+jn.c.map(([j,sd])=>pts(RG(o,nc,j,sd)).trim()+' h W n').join(' ')+'\n0.043 0.29 0.545 RG 1.1 w [3 2] 0 d\n'+pts(jn.pts)+'S\nQ\n'})}
       else c+=pre+rgb(colO(o))+' rg '+sw+'\n'+pth(o.g)+'B*\nQ\n';
       if(o.u){const z=zc[o.u]||(zc[o.u]={x:0,y:0,n:0});z.x+=o.p[0];z.y+=o.p[1];z.n++}}
-    for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;const t=zoneLabel(r),x=X(z.x/z.n),y=Y(z.y/z.n),w=t.length*3.4+4;
-      c+=`q 1 1 1 rg ${f2(x-w/2)} ${f2(y-3.2)} ${f2(w)} 9 re f Q\n`+txt(x-w/2+2,y-0.5,6.2,t,true)}
+    const zl={};for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;const t=zoneLabel(r),m=zl[t]||(zl[t]={x:0,y:0,n:0,r});m.x+=z.x;m.y+=z.y;m.n+=z.n;if(/dekke over/i.test(r.akt))m.r=r}  // én etikett per sone
+    for(const[t,z]of Object.entries(zl)){const r=z.r,x=X(z.x/z.n),y=Y(z.y/z.n),w=t.length*3.4+4;
+      const dt=castDate(r),w2=Math.max(w,dt.length*3+4);c+=`q 1 1 1 rg ${f2(x-w2/2)} ${f2(y-(dt?10:3.2))} ${f2(w2)} ${dt?16:9} re f Q\n`+txt(x-w/2+2,y-0.5,6.2,t,true)+(dt?txt(x-(dt.length*3)/2,y-8,5.6,dt,false,0x333333):'')}
     // aktiviteter i etasjen
     const order={'Støpesone':0,'Sjakt':1,'Etasje/fase':2},rows=R.filter(r=>r.et.includes(e)).sort((a,b)=>order[a.type]-order[b.type]||a.omr.localeCompare(b.omr,'no')||(a.ps||'').localeCompare(b.ps||''));
     c+=txt(820,H-90,12,'Aktiviteter i etasjen',true);let y=H-110;const max=Math.floor((y-70)/20);
@@ -484,7 +491,8 @@ function drawPlan(){
     else fg+=`<path class="obj${s?' s':''}${e.own?' own':''}" data-id="${esc(o.id)}" d="${o.g}" fill="${c}" fill-rule="evenodd"/>`;
     if(o.u){const z=zc[o.u]||(zc[o.u]={x:0,y:0,n:0});z.x+=o.p[0];z.y+=o.p[1];z.n++}
     if(o.c==='S'||layer==='d'){if(nc)for(let i=0;i<nc.parts.length;i++){const q=OBJ[PID(o.id,i)];if(q)lab+=`<text class="lbl on" x="${q.p[0]}" y="${q.p[1]}">${esc(o.n)}-${i+1}</text>`}else lab+=`<text class="lbl on" x="${o.p[0]}" y="${o.p[1]}">${esc(o.n)}</text>`}}
-  for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;lab+=`<text class="lbl" x="${(z.x/z.n).toFixed(1)}" y="${(z.y/z.n).toFixed(1)}">${esc(zoneLabel(r))}</text>`}
+  for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;const x=(z.x/z.n).toFixed(1),y=(z.y/z.n).toFixed(1),dt=castDate(r);
+    lab+=`<text class="lbl" x="${x}" y="${y}"><tspan x="${x}" dy="${dt?'-0.5em':'0'}">${esc(zoneLabel(r))}</tspan>${dt?`<tspan x="${x}" dy="1.1em" font-size="80%" font-weight="600">${esc(dt)}</tspan>`:''}</text>`}
   if(cutMode){const o=OBJ[cutMode.id];if(o){const p=cutMode.pts,pc=cutMode.pk>=0&&OBJ[PID(o.id,cutMode.pk)]?OBJ[PID(o.id,cutMode.pk)].cons:[];
     const nest=inner=>{let d='',a='',b='';for(const R of pc){const cid='cp'+(cpN++);d+=`<clipPath id="${cid}"><path d="${polyD(R)}"/></clipPath>`;a+=`<g clip-path="url(#${cid})">`;b+='</g>'}return d+a+inner+b};
     if(cutMode.stage==='side'){const A=region(o.g,p,1),B=region(o.g,p,-1);cutL+=`<clipPath id="cpA"><path d="${polyD(A)}"/></clipPath><clipPath id="cpB"><path d="${polyD(B)}"/></clipPath>`;cutL+=nest(`<path d="${o.g}" clip-path="url(#cpA)" fill-rule="evenodd" class="cpa"/><path d="${o.g}" clip-path="url(#cpB)" fill-rule="evenodd" class="cpb"/>`)}
