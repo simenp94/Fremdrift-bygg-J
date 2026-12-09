@@ -237,7 +237,7 @@ function render(){
   if(filt!=='alle')rows=rows.filter(r=>r.type===filt);
   const cnt={};rows.forEach(r=>{const s=eff(r).st;cnt[s]=(cnt[s]||0)+1});
   const n=rows.length,done=hd?0:rows.filter(r=>regA(r.uid)||eff(r).src==='Obj').length;
-  $('sum').innerHTML=`<h2>${ql?'Søk: «'+esc(q)+'»':'Plan '+esc(cur.replace('J0-',''))} · ${n} aktiviteter${hd?' · front '+esc(hd):''}</h2><div class="bar">${Object.keys(COL).map(k=>cnt[k]?`<i style="width:${cnt[k]/n*100}%;background:${COL[k]}"></i>`:'').join('')}</div><div class="leg">${Object.keys(COL).filter(k=>cnt[k]).map(k=>`<span><b style="background:${COL[k]}"></b>${esc(k)} ${cnt[k]}</span>`).join('')}<span>✔ ${done} kontrollert</span></div>`;
+  $('sum').innerHTML=`<h2>${ql?'Søk: «'+esc(q)+'»':'Dekke over '+esc(cur.replace('J0-',''))} · ${n} aktiviteter${hd?' · front '+esc(hd):''}</h2><div class="bar">${Object.keys(COL).map(k=>cnt[k]?`<i style="width:${cnt[k]/n*100}%;background:${COL[k]}"></i>`:'').join('')}</div><div class="leg">${Object.keys(COL).filter(k=>cnt[k]).map(k=>`<span><b style="background:${COL[k]}"></b>${esc(k)} ${cnt[k]}</span>`).join('')}<span>✔ ${done} kontrollert</span></div>`;
   const order={'Støpesone':0,'Sjakt':1,'Etasje/fase':2};
   rows.sort((a,b)=>order[a.type]-order[b.type]||a.omr.localeCompare(b.omr,'no')||(a.ps||'').localeCompare(b.ps||''));
   let html='',last='';
