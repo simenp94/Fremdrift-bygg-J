@@ -433,7 +433,7 @@ function showMine(){
 }
 
 // Støpedato for en sone: faktisk dato når den er ferdig (registrering), ellers planlagt slutt fra MPP
-const dm=d=>d&&d.length>=10?d.slice(8,10)+'.'+d.slice(5,7):'';
+const dm=d=>d&&d.length>=10?d.slice(8,10)+'.'+d.slice(5,7)+'.'+d.slice(2,4):'';
 // sonens dekkeaktivitet («Dekke over plan xx») gir støpedatoen, også når sonen vises via vegg-/søyleaktiviteten
 function slabAct(r){if(r.type==='Sjakt'||/dekke over/i.test(r.akt))return r;const z=zoneLabel(r),c=R.filter(x=>x!==r&&x.type===r.type&&/dekke over/i.test(x.akt)&&zoneLabel(x)===z);return c.find(x=>x.et.includes(cur))||c[0]||r}
 function castDate(r0){if(r0.type!=='Støpesone'&&r0.type!=='Sjakt')return'';const r=slabAct(r0),e=eff(r);if(e.simple==='Ferdig'&&!hd){let d='';if(e.src==='Reg')d=regA(r.uid)?.dato||'';else if(e.src==='Obj')d=(OBU[r.uid]||[]).map(regO).filter(Boolean).map(g=>g.dato||'').sort().pop()||'';return d?'Støpt '+dm(d):(r.pe?'Ferdig '+dm(r.pe):'Ferdig')}
