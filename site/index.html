@@ -223,7 +223,7 @@ function effA(r){
   const a=regA(r.uid),ids=OBU[r.uid]||[],os=ids.map(regO).filter(Boolean);
   const bs=a?a.status:simp(r.mpct),base={st:catOf(bs,r,a&&a.status==='Ferdig'?a.dato:''),simple:bs,pct:a?pctOf(a):r.mpct,src:a?'Reg':'MPP'};
   if(os.length&&(!a||Math.max(...os.map(x=>x.t||0))>(a.t||0))){
-    const ps=ids.map(i=>{const g=regO(i);return g?pctOf(g):base.pct}),pct=ps.reduce((s,x)=>s+x,0)/ps.length,sm=simp(pct);
+    const wt=i=>Math.max((OBJ[i]&&OBJ[i].a)||0,0.05),ps=ids.map(i=>{const g=regO(i);return(g?pctOf(g):base.pct)*wt(i)}),pct=ps.reduce((s,x)=>s+x,0)/ids.reduce((s,i)=>s+wt(i),0),sm=simp(pct);
     return{st:catOf(sm,r,sm==='Ferdig'?lastDato(os):''),simple:sm,pct,src:'Obj',n:os.length,m:ids.length};
   }
   return base;
@@ -411,12 +411,21 @@ function pdfPlans(){
     const zl={};for(const[u,z]of Object.entries(zc)){const r=BY[u];if(!r)continue;const t=zoneLabel(r),m=zl[t]||(zl[t]={x:0,y:0,n:0,r});m.x+=z.x;m.y+=z.y;m.n+=z.n;if(/dekke over/i.test(r.akt))m.r=r}  // én etikett per sone
     for(const[t,z]of Object.entries(zl)){const r=z.r,x=X(z.x/z.n),y=Y(z.y/z.n),w=t.length*3.4+4;
       const dt=castDate(r),w2=Math.max(w,dt.length*3+4);c+=`q 1 1 1 rg ${f2(x-w2/2)} ${f2(y-(dt?10:3.2))} ${f2(w2)} ${dt?16:9} re f Q\n`+txt(x-w/2+2,y-0.5,6.2,t,true)+(dt?txt(x-(dt.length*3)/2,y-8,5.6,dt,false,0x333333):'')}
-    // aktiviteter i etasjen
-    const order={'Støpesone':0,'Sjakt':1,'Etasje/fase':2},rows=R.filter(r=>r.et.includes(e)).sort((a,b)=>order[a.type]-order[b.type]||a.omr.localeCompare(b.omr,'no')||(a.ps||'').localeCompare(b.ps||''));
-    c+=txt(820,H-90,12,'Aktiviteter i etasjen',true);let y=H-110;const max=Math.floor((y-70)/20);
-    rows.slice(0,max).forEach(r=>{const ef=eff(r),nm=r.type==='Sjakt'?r.omr+' / '+r.akt:zoneLabel(r)+' / '+r.akt;
-      c+=`${rgb(SC[ef.st]??0xb3b8bf)} rg 820 ${f2(y-1)} 7 7 re f\n`+txt(831,y,7,cut(nm,62),true)+txt(831,y-8.5,6.2,`${Math.round(ef.pct)} %  ·  plan ${r.ps||''} → ${r.pe||''}  [${ef.st}]${ef.src==='Obj'?'  · fra objekter':ef.src==='Reg'?'  · kontrollert':''}`,false,0x555555);y-=20});
-    if(rows.length>max)c+=txt(820,y,7,`+ ${rows.length-max} aktiviteter til (se appens liste)`,false,0x555555);
+    // tabell: én rad per kontrollområde/sjakt og aktivitet
+    const WD=['sø','ma','ti','on','to','fr','lø'],fd=d=>{if(!d||d.length<10)return'';const t=new Date(d+'T12:00:00');return`${WD[t.getDay()]} ${d.slice(8,10)}.${d.slice(5,7)}.${d.slice(2,4)}`};
+    const omr=r=>r.type==='Sjakt'?r.omr.replace(/^Sjakt\s*/,'').replace(/\s*-\s*plan.*$/i,''):r.type==='Støpesone'?zoneLabel(r):r.omr;
+    const aktN=r=>{const a=r.type==='Sjakt'?r.akt.replace(/^Plan\s*/i,'Plan '):r.akt;return/plan|\b(U\d|0\d|1\d)\b/i.test(a)?a:a+' '+lv};
+    const rows=R.filter(r=>r.et.includes(e)).map(r=>{const fdx=hd?fdates(hd,r.uid):null,ef=eff(r),fr=hd?(FR.f[hd][r.uid]||[0])[0]:r.mpct;
+      return{o:omr(r),a:aktN(r),s:fdx?fdx.s:r.ps,e:fdx?fdx.e:r.pe,fr,kt:ef.src==='Reg'||ef.src==='Obj'?ef.pct:null,cat:ef.st,t:r.type}})
+      .sort((a,b)=>({'Støpesone':0,'Sjakt':1}[a.t]??2)-({'Støpesone':0,'Sjakt':1}[b.t]??2)||a.o.localeCompare(b.o,'no',{numeric:true})||(a.s||'').localeCompare(b.s||''));
+    const TX=[815,866,996,1036,1076,1110,1146];
+    c+=txt(815,H-90,12,'Kontrollområder og sjakter',true);let y=H-108;
+    c+=`0.92 0.94 0.97 rg 812 ${f2(y-3)} 356 12 re f\n`;['Område','Aktivitet','Start','Slutt','% front','% kontroll','Farge'].forEach((h,k)=>c+=txt(TX[k],y,6.3,h,true));y-=13;
+    const max=Math.floor((y-62)/10.5);
+    rows.slice(0,max).forEach((r,n)=>{if(n%2)c+=`0.97 0.97 0.97 rg 812 ${f2(y-3)} 356 10.5 re f\n`;
+      c+=txt(TX[0],y,6,cut(r.o,13),true)+txt(TX[1],y,6,cut(r.a,36))+txt(TX[2],y,6,fd(r.s))+txt(TX[3],y,6,fd(r.e))+txt(TX[4]+12-String(Math.round(r.fr)).length*3,y,6,Math.round(r.fr)+' %')+(r.kt!=null?txt(TX[5]+14-String(Math.round(r.kt)).length*3,y,6,Math.round(r.kt)+' %',true):'')+`${rgb(SC[r.cat]??0xb3b8bf)} rg 0.5 0.5 0.5 RG 0.3 w ${TX[6]} ${f2(y-1.5)} 18 7 re B\n`;y-=10.5});
+    if(rows.length>max)c+=txt(815,y,6.5,`+ ${rows.length-max} rader til (se appens liste)`,false,0x555555);
+    c+=txt(815,y-12,5.6,'% kontroll: registrert i appen. Justerte deler (søyler, vegger, delte dekker) vektes etter areal; urørte områder teller med fronten.',false,0x666666);
     // tegnforklaring
     let lx=30;for(const[nm,h]of[...CATS.map(([k])=>[k,HEX[k]]),['Ikke koblet',0xe6ebfa]]){c+=`${rgb(h)} rg 0.4 0.4 0.4 RG 0.3 w ${lx} 24 14 9 re B\n`+txt(lx+18,26,7.5,nm);lx+=nm.length*3.9+30}
     c+=`0.043 0.29 0.545 RG 1.1 w [3 2] 0 d ${lx} 28.5 m ${lx+18} 28.5 l S [] 0 d\n`+txt(lx+23,26,8,'Støpeskjøt (delt dekke)');
