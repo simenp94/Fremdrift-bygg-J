@@ -389,7 +389,7 @@ async function ifcExport(msg){
   const end=txt.lastIndexOf('ENDSEC;');txt=txt.slice(0,end)+add.join('\n')+'\n'+txt.slice(end);
   console.log('IFC-eksport',{objekter:nObj,deler:nPart,nye:add.length,endret:edits.size});
   return txt}
-// .ifczip (vanlig zip med én .ifc) brukes hvis nedlastingen av den store .ifc-fila avvises
+// zip med én .ifc brukes hvis .ifc avvises (Claude godtar ikke filtypen .ifc, men .zip)
 let CRCT=null;
 async function ifcZip(name,txt){const data=new TextEncoder().encode(txt);if(!CRCT){CRCT=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;CRCT[n]=c>>>0}}
   let crc=0xFFFFFFFF;for(let i=0;i<data.length;i++)crc=CRCT[(crc^data[i])&255]^(crc>>>8);crc=(crc^0xFFFFFFFF)>>>0;
@@ -407,7 +407,7 @@ function doExport(){
   $('s2B').innerHTML=`<p class="sub">${na} aktiviteter og ${no} objekter er registrert.${hd?' Eksporten følger valgt dato ('+esc(hd)+').':''}</p>
   <div class="acts"><button class="save" data-x="i" style="flex:1 1 100%">IFC-modell med status (.ifc)</button></div>
   <div class="acts"><button class="save" data-x="p" style="flex:1 1 100%">Statusplaner per etasje (.pdf)</button></div>
-  <p class="note">IFC-fila har farge per kategori, egenskapsgruppen «Fremdrift_MSProject» på hvert objekt, og delte dekker som egne deler. Modellen lastes ned første gang (ca. 10 MB), og fila blir ca. 40 MB.</p>`;
+  <p class="note">IFC-fila har farge per kategori, egenskapsgruppen «Fremdrift_MSProject» på hvert objekt, og delte dekker som egne deler. Modellen lastes ned første gang (ca. 10 MB), og fila blir ca. 40 MB. Der .ifc ikke kan lastes ned direkte (i Claude), kommer den pakket i en .zip (ca. 8 MB).</p>`;
   $('sheet2').classList.add('on');
 }
 $('s2B').addEventListener('click',async e=>{const b=e.target.closest('[data-x]');if(!b)return;
@@ -416,7 +416,7 @@ $('s2B').addEventListener('click',async e=>{const b=e.target.closest('[data-x]')
   if(b.dataset.x==='i'){const lab=b.textContent;let txt;try{b.disabled=true;txt=await ifcExport(m=>{b.textContent=m})}catch(err){console.error(err);toast('IFC-eksport feilet: '+(err&&err.message||err));return}finally{b.disabled=false;b.textContent=lab}
     const fn=`Bygg_J_fremdrift_${hd||today()}`;let dl=null;try{dl=await claude.use('downloads')}catch(err){}if(!dl){toast('Nedlasting ikke tilgjengelig');return}
     try{await dl.save({filename:fn+'.ifc',data:txt});toast('Eksportert');return}catch(err){if(err&&err.code==='declined'){toast('Avbrutt');return}console.warn('ifc',err)}
-    try{b.disabled=true;b.textContent='Pakker .ifczip …';const z=await ifcZip(fn+'.ifc',txt);await dl.save({filename:fn+'.ifczip',data:z});toast('Eksportert som .ifczip')}catch(err){toast(err&&err.code==='declined'?'Avbrutt':'Nedlasting feilet')}finally{b.disabled=false;b.textContent=lab}}});
+    try{b.disabled=true;b.textContent='Pakker zip …';const z=await ifcZip(fn+'.ifc',txt);await dl.save({filename:fn+'.zip',data:z});toast('Eksportert som .zip (pakk ut for .ifc)')}catch(err){toast(err&&err.code==='declined'?'Avbrutt':'Nedlasting feilet')}finally{b.disabled=false;b.textContent=lab}}});
 function showMine(){
   const list=R.filter(r=>regA(r.uid)||eff(r).src==='Obj').sort((a,b)=>(regA(b.uid)?.t||0)-(regA(a.uid)?.t||0));
   const objs=Object.keys(OBJ).filter(regO).sort((a,b)=>regO(b).t-regO(a).t).slice(0,60);
