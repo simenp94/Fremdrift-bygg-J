@@ -9,7 +9,7 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 from shapely import affinity
 
-COLORS = {'Ferdig - forsinket':'#1f8a80', 'Ferdig - på plan':'#33a854', 'Pågår - forsinket':'#f2801a', 'Pågår - på plan':'#ffcc1a',
+COLORS = {'Ferdig - forsinket':'#7d3cb5', 'Ferdig - på plan':'#33a854', 'Pågår - forsinket':'#f2801a', 'Pågår - på plan':'#ffcc1a',
           'Ikke startet - forsinket':'#d92626', 'Ikke startet - på plan':'#b3b8bf', 'Ikke koblet':'#e6ebfa'}
 ORDER = list(COLORS)
 f = ifcopenshell.open(sys.argv[1])

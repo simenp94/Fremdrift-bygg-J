@@ -19,7 +19,7 @@ from shapely.ops import unary_union
 
 IFC_IN, OUT = sys.argv[1], sys.argv[2]
 def hexc(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
-COLORS = {'Ferdig - forsinket': hexc('#1f8a80'), 'Ferdig - på plan': hexc('#33a854'), 'Pågår - forsinket': hexc('#f2801a'),
+COLORS = {'Ferdig - forsinket': hexc('#7d3cb5'), 'Ferdig - på plan': hexc('#33a854'), 'Pågår - forsinket': hexc('#f2801a'),
           'Pågår - på plan': hexc('#ffcc1a'), 'Ikke startet - forsinket': hexc('#d92626'), 'Ikke startet - på plan': hexc('#b3b8bf'),
           'Ikke koblet': (0.90, 0.92, 0.98), 'Delt dekke': (0.80, 0.82, 0.85)}
 f = ifcopenshell.open(IFC_IN)

@@ -160,7 +160,7 @@ const BY=Object.fromEntries(R.map(r=>[r.uid,r]));
 const FR=(()=>{try{const e=document.getElementById('fronts');return e?JSON.parse(e.textContent):null}catch(e){return null}})();
 let hd=null; // valgt historisk statusdato (null = nå)
 // Seks kategorier: status × forsinket/på plan (målt mot referanseplanen FR.ref)
-const CATS=[['Ferdig - forsinket','#1f8a80'],['Ferdig - på plan','#33a854'],['Pågår - forsinket','#f2801a'],['Pågår - på plan','#ffcc1a'],['Ikke startet - forsinket','#d92626'],['Ikke startet - på plan','#b3b8bf']];
+const CATS=[['Ferdig - forsinket','#7d3cb5'],['Ferdig - på plan','#33a854'],['Pågår - forsinket','#f2801a'],['Pågår - på plan','#ffcc1a'],['Ikke startet - forsinket','#d92626'],['Ikke startet - på plan','#b3b8bf']];
 const COL=Object.fromEntries(CATS);
 const KN={S:'Søyle',V:'Vegg',D:'Dekke',F:'Fundament',B:'Bjelke'};
 const $=id=>document.getElementById(id);
