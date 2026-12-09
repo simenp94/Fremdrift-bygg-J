@@ -9,12 +9,13 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 from shapely import affinity
 
-COLORS = {'Ferdig':'#33a854', 'Pågår':'#ffcc1a', 'Pågår - forsinket':'#f2801a',
-          'Forsinket oppstart':'#d92626', 'Ikke startet':'#b3b8bf', 'Ikke koblet':'#e6ebfa'}
+COLORS = {'Ferdig - forsinket':'#1f8a80', 'Ferdig - på plan':'#33a854', 'Pågår - forsinket':'#f2801a', 'Pågår - på plan':'#ffcc1a',
+          'Ikke startet - forsinket':'#d92626', 'Ikke startet - på plan':'#b3b8bf', 'Ikke koblet':'#e6ebfa'}
 ORDER = list(COLORS)
 f = ifcopenshell.open(sys.argv[1])
 info = {}
 for e in f.by_type('IfcElement'):
+    if e.is_a('IfcBuildingElementPart'): continue   # deler av delte dekker tegnes via dekket
     ps = ue.get_psets(e).get('Fremdrift_MSProject')
     if ps:
         st = ue.get_container(e); pv = ps.get('Plan_visualisering')
@@ -80,7 +81,7 @@ def split_cut(g, ps):
             if j < len(halves) and len(halves[j]) >= 2:
                 hj = min(halves[j], key=lambda r: r.distance(pt))
                 geom = geom.intersection(hj)
-        out.append((geom, ps.get(f'Del{k}_status') or ps.get('Aktivitet_status') or 'Ikke startet', js))
+        out.append((geom, ps.get(f'Del{k}_kategori') or ps.get('Aktivitet_status') or 'Ikke startet - på plan', js))
     lines = []
     for j, P in enumerate(J):
         if len(P) < 2: continue
@@ -136,7 +137,7 @@ with PdfPages(sys.argv[2]) as pdf:
             cut = split_cut(g, ps)
             if cut:   # dekke delt med støpeskjøter: hver del med egen status, skjøtene stiplet
                 parts, lines = cut
-                for pg, pst in parts: draw_geom(ax, pg, COLORS.get(pst) or COLORS.get(ps.get('Aktivitet_status'), COLORS['Ikke startet']), '#888', 0.15, z, alpha)
+                for pg, pst in parts: draw_geom(ax, pg, COLORS.get(pst) or COLORS.get(ps.get('Aktivitet_status'), COLORS['Ikke startet - på plan']), '#888', 0.15, z, alpha)
                 for ln0 in lines:
                     seg = g.intersection(ln0)
                     for ln in getattr(seg, 'geoms', [seg]):

@@ -4,7 +4,9 @@ import ifcopenshell, ifcopenshell.util.element as ue, ifcopenshell.api, ifcopens
 
 tj = json.load(open(sys.argv[1])); IFC_IN, IFC_OUT, MAP_CSV, SRC = sys.argv[2:6]
 KONTROLL = sys.argv[6] if len(sys.argv) > 6 and sys.argv[6] not in ('', '-') else None
-OBJEKTER = sys.argv[7] if len(sys.argv) > 7 else None   # CSV fra mobilappen: én rad per registrert objekt (GlobalId)
+OBJEKTER = sys.argv[7] if len(sys.argv) > 7 and sys.argv[7] not in ('', '-') else None
+# referanseplan for forsinket / på plan (fronten Rev.5 17.09 som JSON fra mpp_to_json.py); uten den brukes gjeldende plan
+REFJ = sys.argv[8] if len(sys.argv) > 8 else None   # CSV fra mobilappen: én rad per registrert objekt (GlobalId)
 STATUS_DATE = tj['status_date'][:10]
 T = {t['uid']: t for t in tj['tasks']}
 kids = collections.defaultdict(list)
@@ -167,11 +169,15 @@ def match(e, ps, st, derived=None):
 # ---- manual overrides from kontrolldokument (Excel): one row per activity, keyed on Aktivitet_UID
 OVR = {}
 if KONTROLL:
-    import openpyxl
-    ws = openpyxl.load_workbook(KONTROLL, data_only=True)['Kontroll']
-    hdr = [c.value for c in ws[1]]
-    for row in ws.iter_rows(min_row=2, values_only=True):
-        r = dict(zip(hdr, row)); st_ = (r.get('Kontrollert status') or '').strip() if isinstance(r.get('Kontrollert status'), str) else ''
+    if KONTROLL.lower().endswith('.csv'):   # aktivitetsfila eksportert fra appen kan brukes direkte
+        with open(KONTROLL, encoding='utf-8-sig', newline='') as fh: KROWS = list(csv.DictReader(fh, delimiter=';'))
+    else:
+        import openpyxl
+        ws = openpyxl.load_workbook(KONTROLL, data_only=True)['Kontroll']
+        hdr = [c.value for c in ws[1]]
+        KROWS = [dict(zip(hdr, row)) for row in ws.iter_rows(min_row=2, values_only=True)]
+    for r in KROWS:
+        r = {k: (v if v != '' else None) if isinstance(v, str) and k in ('Kontrollert %',) else v for k, v in r.items()}; st_ = (r.get('Kontrollert status') or '').strip() if isinstance(r.get('Kontrollert status'), str) else ''
         pc = r.get('Kontrollert %')
         if not r.get('Aktivitet_UID') or (not st_ and pc in (None, '')): continue
         uid = int(r['Aktivitet_UID']); t = T.get(uid)
@@ -198,14 +204,24 @@ if OBJEKTER:
             else: OBJR[r['GlobalId']] = r
     print('objektregistreringer:', len(OBJR))
 
-def status_of(t):
-    p = t['pct']; sd = STATUS_DATE
-    if p >= 100: return 'Ferdig'
-    if p > 0: return 'Pågår - forsinket' if (t['finish'] or '9')[:10] < sd else 'Pågår'
-    return 'Forsinket oppstart' if (t['start'] or '9')[:10] <= sd else 'Ikke startet'
+REFT = {t['uid']: t for t in json.load(open(REFJ))['tasks']} if REFJ else {}
+def status_of(t, done=None):
+    """Seks kategorier som i appen: Ferdig/Pågår/Ikke startet × forsinket/på plan, målt mot referanseplanen."""
+    p = t['pct']; sd = STATUS_DATE; ref = REFT.get(t.get('uid')) or t
+    d10 = lambda v: (v or '')[:10]; rs, rf = d10(ref.get('start')), d10(ref.get('finish'))
+    if done is None and t.get('uid') in OVR and p >= 100: done = OVR[t['uid']].get('dato')
+    if p >= 100:
+        d = d10(done) or d10(t.get('afinish')) or d10(t.get('finish'))
+        return 'Ferdig - forsinket' if rf and d and d > rf else 'Ferdig - på plan'
+    if p > 0:
+        return 'Pågår - forsinket' if rf and max(d10(t.get('finish')), sd) > rf else 'Pågår - på plan'
+    return 'Ikke startet - forsinket' if rs and max(d10(t.get('start')), sd) > rs else 'Ikke startet - på plan'
+KAT = lambda st: {'Ferdig': 100.0, 'Pågår': 50.0}.get(st, 0.0)
 
-COLORS = {'Ferdig':(0.20,0.66,0.33), 'Pågår':(1.0,0.80,0.10), 'Pågår - forsinket':(0.95,0.50,0.10),
-          'Forsinket oppstart':(0.85,0.15,0.15), 'Ikke startet':(0.70,0.72,0.75), 'Ikke koblet':(0.90,0.92,0.98)}
+def hexc(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+COLORS = {'Ferdig - forsinket': hexc('#1f8a80'), 'Ferdig - på plan': hexc('#33a854'), 'Pågår - forsinket': hexc('#f2801a'),
+          'Pågår - på plan': hexc('#ffcc1a'), 'Ikke startet - forsinket': hexc('#d92626'), 'Ikke startet - på plan': hexc('#b3b8bf'),
+          'Ikke koblet': (0.90, 0.92, 0.98), 'Delt dekke': (0.80, 0.82, 0.85)}
 
 f = ifcopenshell.open(IFC_IN)
 own = f.by_type('IfcOwnerHistory'); own = own[0] if own else None
@@ -317,7 +333,7 @@ for e in f.by_type('IfcElement'):
     if o:
         sto = o['Kontrollert status']; p = 100.0 if sto == 'Ferdig' else 0.0 if sto == 'Ikke startet' else float(o.get('Kontrollert %') or 50)
         if sto == 'Pågår': p = min(max(p, 1.0), 99.0)
-        stt_o = status_of({**t, 'pct': p}) if t else ('Ferdig' if p >= 100 else 'Pågår' if p > 0 else 'Ikke startet')
+        stt_o = status_of({**t, 'pct': p}, done=o.get('Kontrolldato') if p >= 100 else None) if t else ('Ferdig - på plan' if p >= 100 else 'Pågår - på plan' if p > 0 else 'Ikke startet - på plan')
         vals.update({'Aktivitet_status': stt, 'Aktivitet_prosent': float(t['pct']) if t else 0.0, 'Status': stt_o, 'Fullført_prosent': p,
                      'Statuskilde': 'Objektregistrering', 'Objekt_kontroll_dato': o.get('Kontrolldato') or '',
                      'Objekt_kontrollert_av': o.get('Kontrollert av') or '', 'Objekt_kommentar': o.get('Kommentar') or ''})
@@ -326,7 +342,10 @@ for e in f.by_type('IfcElement'):
             vals.update({'Støpeskjøter': o['Støpeskjøter'], 'Antall_deler': len(dl)})
             for r in dl:
                 n = r['Del']
-                vals.update({f'Del{n}_status': r.get('Kontrollert status') or 'Følger aktivitet', f'Del{n}_prosent': float(r.get('Kontrollert %') or 0),
+                dst = r.get('Kontrollert status') or ''
+                dp = float(r.get('Kontrollert %') or KAT(dst)) if dst else None
+                vals[f'Del{n}_kategori'] = (status_of({**t, 'pct': dp}, done=r.get('Kontrolldato') if dp >= 100 else None) if t else dst) if dst else stt
+                vals.update({f'Del{n}_status': dst or 'Følger aktivitet', f'Del{n}_prosent': dp if dst else (float(t['pct']) if t else 0.0),
                              f'Del{n}_andel': float(r.get('Del andel %') or 0), f'Del{n}_punkt': r.get('Del punkt') or '',
                              f'Del{n}_skjøter': r.get('Del skjøter') or '', f'Del{n}_kontrolldato': r.get('Kontrolldato') or ''})
         stt = stt_o
@@ -350,7 +369,7 @@ for name, rgb in COLORS.items():
     s = ifcopenshell.api.run('style.add_style', f, name=f'Fremdrift - {name}')
     ifcopenshell.api.run('style.add_surface_style', f, style=s, ifc_class='IfcSurfaceStyleShading',
         attributes={'SurfaceColour': {'Name': None, 'Red': rgb[0], 'Green': rgb[1], 'Blue': rgb[2]},
-                    'Transparency': 0.5 if name == 'Ikke koblet' else 0.0})
+                    'Transparency': 0.5 if name == 'Ikke koblet' else 0.85 if name == 'Delt dekke' else 0.0})
     styles[name] = s
 def restyle_item(item, style):
     sis = [x for x in f.get_inverse(item) if x.is_a('IfcStyledItem')]
@@ -383,6 +402,73 @@ for e in f.by_type('IfcElement'):
             else:
                 restyle_item(it, styles[stt])
         if changed: rep.Items = items
+# ---- dekker delt med støpeskjøter: hver del blir et eget IfcBuildingElementPart (samlet under dekket) med egen farge og status
+SPLIT = {e.id(): e for e in f.by_type('IfcSlab') if e.GlobalId in DELER and (OBJR.get(e.GlobalId) or {}).get('Støpeskjøter')}
+if SPLIT:
+    from shapely.ops import split as shp_split
+    from shapely.geometry import Point, box, LineString, MultiPolygon
+    from shapely import affinity
+    from shapely.ops import unary_union
+    import ifcopenshell.util.element as ue2, ifcopenshell.util.unit as uu
+    msc = 1.0 / uu.calculate_unit_scale(f)   # meter -> modellenhet (mm)
+    body = next((c for c in f.by_type('IfcGeometricRepresentationSubContext') if c.ContextIdentifier == 'Body'), None) or f.by_type('IfcGeometricRepresentationContext')[0]
+    gs = ifcopenshell.geom.settings(); gs.set('use-world-coords', True)
+    git = ifcopenshell.geom.iterator(gs, f, multiprocessing.cpu_count(), include=list(SPLIT.values())); GEO = {}
+    if git.initialize():
+        while True:
+            sh = git.get(); v = np.array(sh.geometry.verts).reshape(-1, 3); fa = np.array(sh.geometry.faces).reshape(-1, 3)
+            tris = [Polygon(v[t_][:, :2]) for t_ in fa]; tris = [t_ for t_ in tris if t_.area > 1e-6]
+            if tris: GEO[sh.id] = (unary_union(tris).buffer(0), v[:, 2].min(), v[:, 2].max())
+            if not git.next(): break
+    def prof(poly):
+        poly = poly.buffer(0).simplify(0.002)   # fjern degenererte hull/splinter fra trekant-unionen
+        if poly.geom_type != 'Polygon': poly = max(poly.geoms, key=lambda q: q.area)
+        poly = Polygon(poly.exterior.coords, [h.coords for h in poly.interiors if Polygon(h).area > 0.01])
+        ring = lambda cs: f.createIfcPolyline([f.createIfcCartesianPoint((float(x * msc), float(y * msc))) for x, y in list(cs)])
+        if poly.interiors:
+            return f.createIfcArbitraryProfileDefWithVoids('AREA', None, ring(poly.exterior.coords), [ring(h.coords) for h in poly.interiors])
+        return f.createIfcArbitraryClosedProfileDef('AREA', None, ring(poly.exterior.coords))
+    nparts = 0
+    for eid, e in SPLIT.items():
+        if eid not in GEO: continue
+        gw, z0, z1 = GEO[eid]; g = affinity.rotate(gw, 90, origin=(0, 0))   # samme roterte plan-ramme som appen/CSV
+        o = OBJR[e.GlobalId]; dl = sorted(DELER[e.GlobalId], key=lambda r: int(r['Del']))
+        J = [[np.array(list(map(float, t_.split()))[i:i + 2]) for i in range(0, len(t_.split()) - 1, 2)] for t_ in o['Støpeskjøter'].split('|')]
+        x0, y0, x1, y1 = g.bounds; H = max(x1 - x0, y1 - y0) * 4 + 10; B = box((x0 + x1) / 2 - H, (y0 + y1) / 2 - H, (x0 + x1) / 2 + H, (y0 + y1) / 2 + H)
+        def ext(a, b):
+            d = a - b; L = np.linalg.norm(d); return a + d / L * 3 * H if L > 1e-9 else a
+        halves = [list(shp_split(B, LineString([ext(P[0], P[1])] + P + [ext(P[-1], P[-2])])).geoms) if len(P) >= 2 else [] for P in J]
+        pv = ue2.get_psets(e).get('Fremdrift_MSProject', {})
+        for r in dl:
+            n = int(r['Del']); pt = Point(*map(float, r['Del punkt'].split())); geom = g
+            for j in [int(x) - 1 for x in (r.get('Del skjøter') or '').split()]:
+                if j < len(halves) and len(halves[j]) >= 2: geom = geom.intersection(min(halves[j], key=lambda q: q.distance(pt)))
+            geom = affinity.rotate(geom, -90, origin=(0, 0))   # tilbake til modellens koordinater
+            polys = [q for q in getattr(geom, 'geoms', [geom]) if q.geom_type == 'Polygon' and q.area > 1e-4]
+            if not polys: continue
+            kat = pv.get(f'Del{n}_kategori') or 'Ikke startet - på plan'
+            solids = [f.createIfcExtrudedAreaSolid(prof(q), f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, float((z0 - 0.005) * msc))), None, None),
+                                                   f.createIfcDirection((0.0, 0.0, 1.0)), float((z1 - z0 + 0.01) * msc)) for q in polys]
+            for so in solids: f.createIfcStyledItem(so, [styles.get(kat, styles['Ikke startet - på plan'])], None)
+            shp = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(body, 'Body', 'SweptSolid', solids)])
+            pl = f.createIfcLocalPlacement(None, f.createIfcAxis2Placement3D(f.createIfcCartesianPoint((0.0, 0.0, 0.0)), None, None))
+            part = f.createIfcBuildingElementPart(ifcopenshell.guid.new(), own, f'{e.Name} del {n}', 'Del av dekke, delt med støpeskjøt i fremdriftsappen', None, pl, shp, None, None)
+            ifcopenshell.api.run('aggregate.assign_object', f, products=[part], relating_object=e)
+            ps2 = ifcopenshell.api.run('pset.add_pset', f, product=part, name='Fremdrift_MSProject')
+            keep = {k: v for k, v in pv.items() if k in ('Aktivitet_UID', 'Aktivitet', 'Overordnet', 'Plan_start', 'Plan_slutt', 'Støpesone_IFC', 'Statusdato', 'Kildefil', 'Plan_visualisering')}
+            ifcopenshell.api.run('pset.edit_pset', f, pset=ps2, properties={**keep, 'Status': kat, 'Del': n, 'Dekke_GlobalId': e.GlobalId,
+                'Fullført_prosent': float(pv.get(f'Del{n}_prosent') or 0), 'Andel_av_dekket_prosent': float(pv.get(f'Del{n}_andel') or 0),
+                'Kontrolldato': r.get('Kontrolldato') or '', 'Kontrollert_av': r.get('Kontrollert av') or '', 'Statuskilde': 'Objektregistrering (del)'})
+            nparts += 1
+        # selve dekket vises gjennomsiktig så delenes farger synes
+        for rp in (e.Representation.Representations if e.Representation else []):
+            if rp.RepresentationIdentifier != 'Body': continue
+            items = list(rp.Items)
+            for i, it in enumerate(items):
+                if it.is_a('IfcMappedItem'): items[i] = f.createIfcMappedItem(styled_map(it.MappingSource, 'Delt dekke'), it.MappingTarget)
+                else: restyle_item(it, styles['Delt dekke'])
+            rp.Items = items
+    print('delte dekker:', len(SPLIT), 'deler:', nparts)
 f.write(IFC_OUT)
 
 with open(MAP_CSV, 'w', newline='', encoding='utf-8-sig') as fh:
